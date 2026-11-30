@@ -1,0 +1,74 @@
+"""Trusted backend configuration, read from environment variables.
+
+Secrets (API keys) are only ever read from the environment or a local, git-ignored
+``.env`` file. They are never stored in SQLite or returned by the API.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Mapping
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+@dataclass(frozen=True)
+class AppConfig:
+    data_dir: Path = PROJECT_ROOT / "data"
+    host: str = "127.0.0.1"
+    port: int = 8000
+    ollama_url: str = "http://127.0.0.1:11434"
+    request_timeout: float = 300.0
+    # Optional OpenAI-compatible provider. Disabled unless a base URL is configured.
+    openai_base_url: str | None = None
+    openai_api_key: str | None = field(default=None, repr=False)
+    openai_label: str = "OpenAI-compatible"
+    allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost")
+    frontend_dist: Path | None = PROJECT_ROOT / "frontend" / "dist"
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "logos.db"
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> "AppConfig":
+        env = os.environ if env is None else env
+
+        def get(name: str) -> str | None:
+            value = env.get(name, "").strip()
+            return value or None
+
+        kwargs: dict = {}
+        if data_dir := get("LOGOS_DATA_DIR"):
+            kwargs["data_dir"] = Path(data_dir).expanduser()
+        if host := get("LOGOS_HOST"):
+            kwargs["host"] = host
+        if port := get("LOGOS_PORT"):
+            kwargs["port"] = int(port)
+        if ollama := get("OLLAMA_URL"):
+            kwargs["ollama_url"] = ollama
+        if timeout := get("LOGOS_REQUEST_TIMEOUT"):
+            kwargs["request_timeout"] = float(timeout)
+        if base := get("LOGOS_OPENAI_BASE_URL"):
+            kwargs["openai_base_url"] = base
+            kwargs["openai_api_key"] = get("LOGOS_OPENAI_API_KEY")
+            kwargs["openai_label"] = get("LOGOS_OPENAI_LABEL") or cls.openai_label
+        if hosts := get("LOGOS_ALLOWED_HOSTS"):
+            kwargs["allowed_hosts"] = tuple(h.strip() for h in hosts.split(",") if h.strip())
+        return cls(**kwargs)
+
+
+def load_dotenv(path: Path = PROJECT_ROOT / ".env") -> None:
+    """Minimal .env loader (KEY=VALUE lines). Existing environment variables win."""
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key, value = key.strip(), value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value

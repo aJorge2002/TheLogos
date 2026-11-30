@@ -1,0 +1,176 @@
+"""Streaming chat.
+
+Both endpoints stream NDJSON events (one JSON object per line):
+
+    {"type": "start", ...}                     metadata about the reply
+    {"type": "thinking", "text": "..."}        reasoning tokens (reasoning models only)
+    {"type": "delta", "text": "..."}           answer tokens
+    {"type": "done", "message": {...}, "stats": {...}}
+    {"type": "error", "detail": "...", "status": 503, "code": "..."}
+
+Cancellation: when the client disconnects (e.g. the user presses Stop), Starlette
+cancels the response. The generator closes the upstream provider stream — which
+stops generation in Ollama — and persists the partial reply as ``cancelled``.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any, AsyncIterator, Callable
+
+import anyio
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+
+from backend.api.deps import get_registry, get_store
+from backend.mnemosyne import Mnemosyne
+from backend.mnemosyne.store import DEFAULT_TITLE
+from backend.nous import (
+    ChatMessage,
+    GenerationOptions,
+    Provider,
+    ProviderError,
+    ProviderRegistry,
+    build_context,
+)
+from backend.schemas import ChatRequest, SendMessageRequest
+from backend.services import load_settings, resolve_model
+
+log = logging.getLogger("logos.chat")
+router = APIRouter(prefix="/api", tags=["chat"])
+
+NDJSON = "application/x-ndjson"
+STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+Persist = Callable[..., dict[str, Any] | None]
+
+
+def _line(event: dict[str, Any]) -> str:
+    return json.dumps(event, ensure_ascii=False) + "\n"
+
+
+async def stream_reply(
+    provider: Provider,
+    model: str,
+    context: list[ChatMessage],
+    options: GenerationOptions,
+    start_event: dict[str, Any],
+    persist: Persist | None = None,
+) -> AsyncIterator[str]:
+    """Relay a provider stream as NDJSON events; persist the outcome if asked."""
+    content: list[str] = []
+    thinking: list[str] = []
+    state = "streaming"
+
+    def save(**fields: Any) -> dict[str, Any] | None:
+        if persist is None:
+            return None
+        return persist(content="".join(content), thinking="".join(thinking) or None, **fields)
+
+    upstream = provider.stream_chat(model, context, options)
+    try:
+        yield _line(start_event)
+        stats: dict[str, Any] = {}
+        async for event in upstream:
+            if event.type == "content":
+                content.append(event.text)
+                yield _line({"type": "delta", "text": event.text})
+            elif event.type == "thinking":
+                thinking.append(event.text)
+                yield _line({"type": "thinking", "text": event.text})
+            elif event.type == "done":
+                stats = event.stats or {}
+        state = "complete"
+        message = save(status="complete")
+        yield _line({"type": "done", "message": message, "content": "".join(content), "stats": stats})
+    except ProviderError as exc:
+        state = "error"
+        message = save(status="error", error=str(exc))
+        yield _line(
+            {"type": "error", "detail": str(exc), "status": exc.status_code, "code": exc.code, "message": message}
+        )
+    except Exception as exc:  # never leave the client without a terminal event
+        state = "error"
+        log.exception("Unexpected error while streaming")
+        message = save(status="error", error=f"Internal error: {exc}")
+        yield _line({"type": "error", "detail": f"Internal error: {exc}", "status": 500, "code": "internal_error", "message": message})
+    finally:
+        with anyio.CancelScope(shield=True):
+            await upstream.aclose()  # closes the upstream HTTP stream -> stops generation
+        if state == "streaming":
+            save(status="cancelled")
+            log.info("Generation cancelled by client")
+
+
+def _title_from(content: str) -> str:
+    first_line = " ".join(content.strip().splitlines()[0].split()) if content.strip() else ""
+    return first_line if len(first_line) <= 60 else first_line[:59].rstrip() + "…"
+
+
+@router.post("/conversations/{conversation_id}/messages")
+async def send_message(
+    conversation_id: int,
+    body: SendMessageRequest,
+    store: Mnemosyne = Depends(get_store),
+    registry: ProviderRegistry = Depends(get_registry),
+) -> StreamingResponse:
+    conversation = store.get_conversation(conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail=f"Conversation {conversation_id} not found")
+    if not body.content.strip():
+        raise HTTPException(status_code=422, detail="Message must not be blank")
+
+    settings = load_settings(store)
+    provider, model = await resolve_model(registry, settings, body.provider, body.model)
+
+    user_message = store.add_message(conversation_id, "user", body.content)
+    if conversation["message_count"] == 0 and conversation["title"] == DEFAULT_TITLE:
+        store.rename_conversation(conversation_id, _title_from(body.content))
+    store.touch_conversation(conversation_id, provider.id, model)
+
+    context = build_context(
+        store.get_messages(conversation_id),
+        system_prompt=settings.system_prompt,
+        max_messages=settings.context_max_messages,
+    )
+    assistant = store.add_message(
+        conversation_id, "assistant", "", status="streaming", provider=provider.id, model=model
+    )
+
+    def persist(**fields: Any) -> dict[str, Any] | None:
+        return store.update_message(assistant["id"], **fields)
+
+    start = {
+        "type": "start",
+        "provider": provider.id,
+        "model": model,
+        "conversation": store.get_conversation(conversation_id),
+        "user_message": user_message,
+        "assistant_message": assistant,
+    }
+    options = GenerationOptions(temperature=settings.temperature, num_ctx=settings.num_ctx)
+    return StreamingResponse(
+        stream_reply(provider, model, context, options, start, persist),
+        media_type=NDJSON,
+        headers=STREAM_HEADERS,
+    )
+
+
+@router.post("/chat")
+async def chat(
+    body: ChatRequest,
+    store: Mnemosyne = Depends(get_store),
+    registry: ProviderRegistry = Depends(get_registry),
+) -> StreamingResponse:
+    """Stateless streaming chat; nothing is persisted."""
+    settings = load_settings(store)
+    provider, model = await resolve_model(registry, settings, body.provider, body.model)
+    context = [ChatMessage(m.role, m.content) for m in body.messages]
+    options = GenerationOptions(temperature=settings.temperature, num_ctx=settings.num_ctx)
+    start = {"type": "start", "provider": provider.id, "model": model}
+    return StreamingResponse(
+        stream_reply(provider, model, context, options, start),
+        media_type=NDJSON,
+        headers=STREAM_HEADERS,
+    )

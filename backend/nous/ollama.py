@@ -1,0 +1,128 @@
+"""Ollama provider — the default, fully local intelligence backend."""
+
+from __future__ import annotations
+
+import json
+from typing import AsyncIterator
+
+import httpx
+
+from backend.nous.base import (
+    ChatMessage,
+    GenerationOptions,
+    InvalidUpstreamResponse,
+    ModelInfo,
+    ModelNotFound,
+    ProviderError,
+    StreamEvent,
+    extract_error_message,
+    is_local_url,
+    map_transport_error,
+)
+
+_STAT_KEYS = ("total_duration", "load_duration", "prompt_eval_count", "eval_count", "eval_duration")
+
+
+class OllamaProvider:
+    kind = "ollama"
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        timeout: float = 300.0,
+        provider_id: str = "ollama",
+        label: str = "Ollama",
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.id = provider_id
+        self.label = label
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+        self._transport = transport
+
+    @property
+    def local(self) -> bool:
+        return is_local_url(self.base_url)
+
+    def _client(self, read_timeout: float) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            base_url=self.base_url,
+            transport=self._transport,
+            timeout=httpx.Timeout(read_timeout, connect=5.0),
+        )
+
+    async def list_models(self) -> list[ModelInfo]:
+        try:
+            async with self._client(10.0) as client:
+                response = await client.get("/api/tags")
+        except httpx.HTTPError as exc:
+            raise map_transport_error(exc, self.label, self.base_url) from exc
+
+        if response.status_code >= 400:
+            raise ProviderError(
+                f"{self.label} returned HTTP {response.status_code}: {extract_error_message(response)}"
+            )
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise InvalidUpstreamResponse(f"Invalid upstream response from {self.label}: {exc}") from exc
+        if not isinstance(data, dict) or not isinstance(data.get("models"), list):
+            raise InvalidUpstreamResponse(f"Invalid upstream response from {self.label}: missing 'models'")
+
+        return [
+            ModelInfo(
+                name=item["name"],
+                provider=self.id,
+                details={k: item[k] for k in ("size", "modified_at", "details") if k in item},
+            )
+            for item in data["models"]
+            if isinstance(item, dict) and isinstance(item.get("name"), str)
+        ]
+
+    async def stream_chat(
+        self, model: str, messages: list[ChatMessage], options: GenerationOptions
+    ) -> AsyncIterator[StreamEvent]:
+        payload: dict = {"model": model, "messages": [m.as_dict() for m in messages], "stream": True}
+        model_options = {}
+        if options.temperature is not None:
+            model_options["temperature"] = options.temperature
+        if options.num_ctx is not None:
+            model_options["num_ctx"] = options.num_ctx
+        if model_options:
+            payload["options"] = model_options
+
+        try:
+            async with self._client(self.timeout) as client:
+                async with client.stream("POST", "/api/chat", json=payload) as response:
+                    if response.status_code >= 400:
+                        await response.aread()
+                        detail = extract_error_message(response)
+                        if response.status_code == 404:
+                            raise ModelNotFound(f"Model {model} not available: {detail}")
+                        raise ProviderError(f"{self.label} error (HTTP {response.status_code}): {detail}")
+
+                    async for line in response.aiter_lines():
+                        if not line.strip():
+                            continue
+                        try:
+                            chunk = json.loads(line)
+                        except ValueError as exc:
+                            raise InvalidUpstreamResponse(
+                                f"Invalid upstream response from {self.label}: {exc}"
+                            ) from exc
+                        if chunk.get("error"):
+                            raise ProviderError(f"{self.label} error: {chunk['error']}")
+                        message = chunk.get("message") or {}
+                        if message.get("thinking"):
+                            yield StreamEvent("thinking", message["thinking"])
+                        if message.get("content"):
+                            yield StreamEvent("content", message["content"])
+                        if chunk.get("done"):
+                            stats = {k: chunk[k] for k in _STAT_KEYS if k in chunk}
+                            yield StreamEvent("done", stats=stats)
+                            return
+        except httpx.HTTPError as exc:
+            raise map_transport_error(exc, self.label, self.base_url) from exc
+
+        raise InvalidUpstreamResponse(f"{self.label} stream ended before completion")

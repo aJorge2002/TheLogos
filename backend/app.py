@@ -1,0 +1,69 @@
+"""Application factory."""
+
+from __future__ import annotations
+
+import logging
+import time
+
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from backend import __version__
+from backend.api import chat, conversations, system
+from backend.config import AppConfig
+from backend.errors import install_error_handlers
+from backend.mnemosyne import Mnemosyne
+from backend.nous import OllamaProvider, OpenAICompatibleProvider, Provider, ProviderRegistry
+
+log = logging.getLogger("logos")
+
+
+def build_registry(config: AppConfig) -> ProviderRegistry:
+    providers: list[Provider] = [OllamaProvider(config.ollama_url, timeout=config.request_timeout)]
+    if config.openai_base_url:
+        providers.append(
+            OpenAICompatibleProvider(
+                config.openai_base_url,
+                api_key=config.openai_api_key,
+                label=config.openai_label,
+                timeout=config.request_timeout,
+            )
+        )
+    return ProviderRegistry(providers)
+
+
+def create_app(config: AppConfig | None = None, registry: ProviderRegistry | None = None) -> FastAPI:
+    config = config or AppConfig.from_env()
+    store = Mnemosyne(config.db_path)
+    recovered = store.recover_interrupted()
+    if recovered:
+        log.info("Marked %d unfinished replies from a previous run as interrupted", recovered)
+
+    app = FastAPI(title="The Logos", version=__version__, description="Reason. Wisdom. Action.")
+    app.state.config = config
+    app.state.store = store
+    app.state.registry = registry or build_registry(config)
+    app.state.started_at = time.monotonic()
+
+    # Reject requests whose Host header is not local (DNS-rebinding protection).
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(config.allowed_hosts))
+    install_error_handlers(app)
+
+    app.include_router(system.router)
+    app.include_router(conversations.router)
+    app.include_router(chat.router)
+
+    dist = config.frontend_dist
+    if dist is not None and (dist / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=dist, html=True), name="frontend")
+    else:
+        @app.get("/", include_in_schema=False)
+        async def root() -> dict:
+            return {
+                "name": "The Logos",
+                "version": __version__,
+                "detail": "Frontend not built. Run start.ps1, or 'npm run build' in frontend/.",
+            }
+
+    return app
