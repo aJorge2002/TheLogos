@@ -1,0 +1,259 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, ApiError } from "../api/client";
+import type { Conversation, Message, ModelInfo } from "../api/types";
+
+type MessageMap = Record<number, Message[]>;
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+let tempIds = 0;
+const nextTempId = () => --tempIds; // negative ids never collide with database ids
+
+function placeholder(conversationId: number, role: "user" | "assistant", content: string, model?: ModelInfo): Message {
+  return {
+    id: nextTempId(),
+    conversation_id: conversationId,
+    role,
+    content,
+    thinking: null,
+    status: role === "assistant" ? "streaming" : "complete",
+    provider: model?.provider ?? null,
+    model: model?.name ?? null,
+    error: null,
+    created_at: new Date().toISOString(),
+  };
+}
+
+/** Conversations, their messages, and the streaming send/stop lifecycle. */
+export function useChat() {
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
+  const [activeId, setActiveId] = useState<number | null>(null);
+  const [messages, setMessages] = useState<MessageMap>({});
+  const [loadingId, setLoadingId] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [streaming, setStreaming] = useState<{ conversationId: number; controller: AbortController } | null>(null);
+  const streamingRef = useRef(streaming);
+  streamingRef.current = streaming;
+
+  const refreshConversations = useCallback(async () => {
+    try {
+      setConversations(await api.conversations());
+      setListState("ready");
+    } catch {
+      setListState((s) => (s === "ready" ? s : "error"));
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshConversations();
+  }, [refreshConversations]);
+
+  const patchMessage = useCallback((conversationId: number, id: number, fn: (m: Message) => Message) => {
+    setMessages((prev) => ({
+      ...prev,
+      [conversationId]: (prev[conversationId] ?? []).map((m) => (m.id === id ? fn(m) : m)),
+    }));
+  }, []);
+
+  const openConversation = useCallback(async (id: number) => {
+    setActiveId(id);
+    setError(null);
+    if (streamingRef.current?.conversationId === id) return; // live state is authoritative
+    setLoadingId(id);
+    try {
+      const detail = await api.conversation(id);
+      setMessages((prev) => ({ ...prev, [id]: detail.messages }));
+    } catch (e) {
+      setError(errorText(e));
+      if (e instanceof ApiError && e.status === 404) {
+        setConversations((prev) => prev.filter((c) => c.id !== id));
+        setActiveId(null);
+      }
+    } finally {
+      setLoadingId((current) => (current === id ? null : current));
+    }
+  }, []);
+
+  const newConversation = useCallback(() => {
+    setActiveId(null);
+    setError(null);
+  }, []);
+
+  const renameConversation = useCallback(async (id: number, title: string) => {
+    try {
+      const renamed = await api.renameConversation(id, title);
+      setConversations((prev) => prev.map((c) => (c.id === id ? renamed : c)));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }, []);
+
+  const deleteConversation = useCallback(async (id: number) => {
+    if (streamingRef.current?.conversationId === id) streamingRef.current.controller.abort();
+    await api.deleteConversation(id);
+    setConversations((prev) => prev.filter((c) => c.id !== id));
+    setMessages(({ [id]: _removed, ...rest }) => rest);
+    setActiveId((current) => (current === id ? null : current));
+  }, []);
+
+  const stop = useCallback(() => {
+    streamingRef.current?.controller.abort();
+  }, []);
+
+  /** Send a message. Resolves to false if the message was not accepted (so the draft can be restored). */
+  const send = useCallback(
+    async (content: string, model: ModelInfo): Promise<boolean> => {
+      if (streamingRef.current || !content.trim()) return false;
+      setError(null);
+
+      let conversationId = activeId;
+      let created = false;
+      if (conversationId === null) {
+        try {
+          const conversation = await api.createConversation();
+          conversationId = conversation.id;
+          created = true;
+          setConversations((prev) => [conversation, ...prev]);
+          setMessages((prev) => ({ ...prev, [conversation.id]: [] }));
+          setActiveId(conversation.id);
+        } catch (e) {
+          setError(errorText(e));
+          return false;
+        }
+      }
+      const cid = conversationId;
+
+      const user = placeholder(cid, "user", content);
+      const assistant = placeholder(cid, "assistant", "", model);
+      setMessages((prev) => ({ ...prev, [cid]: [...(prev[cid] ?? []), user, assistant] }));
+
+      const controller = new AbortController();
+      const session = { conversationId: cid, controller };
+      streamingRef.current = session;
+      setStreaming(session);
+
+      // Token batching: apply streamed text at most once per animation frame.
+      let assistantId = assistant.id;
+      let started = false;
+      let pendingContent = "";
+      let pendingThinking = "";
+      let frame = 0;
+      const flush = () => {
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+        if (!pendingContent && !pendingThinking) return;
+        const [c, t, id] = [pendingContent, pendingThinking, assistantId];
+        pendingContent = pendingThinking = "";
+        patchMessage(cid, id, (m) => ({
+          ...m,
+          content: m.content + c,
+          thinking: t ? (m.thinking ?? "") + t : m.thinking,
+        }));
+      };
+      const schedule = () => {
+        if (!frame) frame = requestAnimationFrame(flush);
+      };
+
+      try {
+        const stream = api.sendMessage(cid, { content, model: model.name, provider: model.provider }, controller.signal);
+        for await (const event of stream) {
+          switch (event.type) {
+            case "start": {
+              started = true;
+              const [tempUser, tempAssistant] = [user.id, assistant.id];
+              const real = { user: event.user_message, assistant: event.assistant_message };
+              if (real.assistant) assistantId = real.assistant.id;
+              setMessages((prev) => ({
+                ...prev,
+                [cid]: (prev[cid] ?? []).map((m) =>
+                  m.id === tempUser && real.user
+                    ? real.user
+                    : m.id === tempAssistant && real.assistant
+                      ? { ...real.assistant, content: m.content, thinking: m.thinking }
+                      : m,
+                ),
+              }));
+              const conversation = event.conversation;
+              if (conversation) {
+                setConversations((prev) => [conversation, ...prev.filter((c) => c.id !== conversation.id)]);
+              }
+              break;
+            }
+            case "thinking":
+              pendingThinking += event.text;
+              schedule();
+              break;
+            case "delta":
+              pendingContent += event.text;
+              schedule();
+              break;
+            case "done": {
+              flush();
+              const final = event.message;
+              patchMessage(cid, assistantId, (m) => final ?? { ...m, status: "complete" });
+              break;
+            }
+            case "error": {
+              flush();
+              const final = event.message;
+              patchMessage(cid, assistantId, (m) => final ?? { ...m, status: "error", error: event.detail });
+              break;
+            }
+          }
+        }
+        return true;
+      } catch (e) {
+        flush();
+        if (controller.signal.aborted) {
+          // Stopped by the user. The server saves the partial reply as "cancelled".
+          patchMessage(cid, assistantId, (m) => ({ ...m, status: "cancelled" }));
+          return true;
+        }
+        if (!started) {
+          // Rejected before streaming (e.g. model unavailable): nothing was stored.
+          setMessages((prev) => ({
+            ...prev,
+            [cid]: (prev[cid] ?? []).filter((m) => m.id !== user.id && m.id !== assistant.id),
+          }));
+          setError(errorText(e));
+          if (created) {
+            await api.deleteConversation(cid).catch(() => undefined);
+            setConversations((prev) => prev.filter((c) => c.id !== cid));
+            setActiveId((current) => (current === cid ? null : current));
+          }
+          return false;
+        }
+        patchMessage(cid, assistantId, (m) => ({ ...m, status: "error", error: `Connection lost: ${errorText(e)}` }));
+        return true;
+      } finally {
+        streamingRef.current = null;
+        setStreaming(null);
+        void refreshConversations();
+      }
+    },
+    [activeId, patchMessage, refreshConversations],
+  );
+
+  return {
+    conversations,
+    listState,
+    activeId,
+    activeConversation: conversations.find((c) => c.id === activeId) ?? null,
+    messages: activeId !== null ? (messages[activeId] ?? []) : [],
+    loading: loadingId !== null && loadingId === activeId,
+    error,
+    setError,
+    streamingId: streaming?.conversationId ?? null,
+    isStreaming: streaming !== null,
+    refreshConversations,
+    openConversation,
+    newConversation,
+    renameConversation,
+    deleteConversation,
+    send,
+    stop,
+  };
+}

@@ -1,14 +1,89 @@
 # The Logos
 
-A minimal Python backend powered by FastAPI, providing health and model listing endpoints, and integrating with a local Ollama server for model management.
+*Reason. Wisdom. Action.*
 
-## Getting Started
+The Logos is a private, local-first personal AI hub. V1 is a polished chat application for
+models running on your own computer through [Ollama](https://ollama.com), with persistent
+conversation memory. Nothing leaves your machine unless you explicitly configure an external
+provider.
 
-```bash
-uv sync
-uv run python backend/main.py
+## Features (V1)
+
+- Streaming chat with any local Ollama model, with a model selector
+- Stop generation at any moment (the partial reply is kept)
+- Reasoning models: thinking is shown separately in a collapsible panel
+- Persistent conversation history (SQLite) — create, reopen, rename, delete
+- Markdown rendering with code blocks and one-click copy
+- Settings: default model, system prompt, history window, context window, temperature
+- System status: backend, Ollama connectivity, models, active model, storage
+- Responsive layout for desktop and narrow windows
+
+## Requirements
+
+- Windows 11 (other platforms work with the manual commands below)
+- [uv](https://docs.astral.sh/uv/) (installs Python 3.12 automatically)
+- Node.js 20+ (only needed to build the interface)
+- Ollama, running, with at least one model pulled (e.g. `ollama pull qwen3:8b`)
+
+## Start
+
+Double-click **`start.cmd`**, or from PowerShell in the project folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start.ps1
 ```
 
-The server runs on `http://127.0.0.1:8000`.
+The script installs dependencies on first run, rebuilds the interface when its sources
+change, checks Ollama, starts the server at <http://127.0.0.1:8000> and opens your browser.
+Close the window (or press Ctrl+C) to stop. Options: `-NoBrowser`, `-Rebuild`.
 
-See the docs for architecture, roadmap, and decisions.
+Your conversations are stored in `data\logos.db` and survive restarts.
+
+### Manual start
+
+```powershell
+uv sync
+cd frontend; npm ci; npm run build; cd ..
+uv run python -m backend.main
+```
+
+### Development (hot reload)
+
+Run the backend as above, then in `frontend/`: `npm run dev` and open <http://127.0.0.1:5173>
+(API calls are proxied to port 8000).
+
+## Configuration
+
+Copy `.env.example` to `.env` and uncomment what you need. All settings are optional.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `LOGOS_HOST` / `LOGOS_PORT` | `127.0.0.1` / `8000` | Server address. Keep the host local: there is no authentication. |
+| `LOGOS_DATA_DIR` | `./data` | Where the SQLite database lives |
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama endpoint |
+| `LOGOS_REQUEST_TIMEOUT` | `300` | Seconds to wait on a model (covers load time) |
+| `LOGOS_OPENAI_BASE_URL` | *(unset)* | Enables an OpenAI-compatible provider (LM Studio, llama.cpp, vLLM, or a cloud API) |
+| `LOGOS_OPENAI_API_KEY` | *(unset)* | API key for that provider |
+| `LOGOS_OPENAI_LABEL` | `OpenAI-compatible` | Display name for that provider |
+
+A non-local `LOGOS_OPENAI_BASE_URL` sends the messages of conversations using that provider's
+models to that service. The interface marks such models and providers as *external*.
+
+Preferences (default model, system prompt, context sizes, temperature) are edited in the
+app under **Settings** and stored in SQLite.
+
+## Tests
+
+```powershell
+.\test.ps1
+```
+
+Runs the backend suite (pytest) and the frontend typecheck and suite (vitest).
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Progress](docs/PROGRESS.md)
+- [Decisions](docs/DECISIONS.md)
+- [Contributor conventions](AGENTS.md)

@@ -1,0 +1,90 @@
+import { readNdjson } from "./stream";
+import type {
+  Conversation,
+  ConversationDetail,
+  ModelsResponse,
+  Settings,
+  StreamEvent,
+  SystemStatus,
+} from "./types";
+
+/** An API failure. status 0 means the backend could not be reached at all. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export const BACKEND_UNREACHABLE = "Cannot reach The Logos backend. Is the server running?";
+
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers: init.body ? { "Content-Type": "application/json", ...init.headers } : init.headers,
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new ApiError(BACKEND_UNREACHABLE, 0);
+  }
+  if (!response.ok) {
+    let detail = `${response.status} ${response.statusText}`.trim();
+    let code: string | undefined;
+    try {
+      const body = await response.json();
+      if (body && typeof body.detail === "string") detail = body.detail;
+      code = body?.code;
+    } catch {
+      // Non-JSON error body (e.g. a proxy failure); keep the status text.
+    }
+    throw new ApiError(detail, response.status, code);
+  }
+  return response;
+}
+
+async function json<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await send(path, init)).json() as Promise<T>;
+}
+
+export const api = {
+  status: () => json<SystemStatus>("/api/status"),
+  models: () => json<ModelsResponse>("/api/models"),
+  settings: () => json<Settings>("/api/settings"),
+  updateSettings: (changes: Partial<Settings>) =>
+    json<Settings>("/api/settings", { method: "PATCH", body: JSON.stringify(changes) }),
+
+  conversations: () => json<Conversation[]>("/api/conversations"),
+  conversation: (id: number) => json<ConversationDetail>(`/api/conversations/${id}`),
+  createConversation: () =>
+    json<Conversation>("/api/conversations", { method: "POST", body: JSON.stringify({}) }),
+  renameConversation: (id: number, title: string) =>
+    json<Conversation>(`/api/conversations/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+    }),
+  deleteConversation: async (id: number) => {
+    await send(`/api/conversations/${id}`, { method: "DELETE" });
+  },
+
+  /** Send a message and stream the reply. Abort the signal to stop generation. */
+  async *sendMessage(
+    conversationId: number,
+    body: { content: string; model?: string; provider?: string },
+    signal: AbortSignal,
+  ): AsyncGenerator<StreamEvent> {
+    const response = await send(`/api/conversations/${conversationId}/messages`, {
+      method: "POST",
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!response.body) throw new ApiError("The server returned an empty stream", 502);
+    yield* readNdjson(response.body);
+  },
+};

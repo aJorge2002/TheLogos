@@ -1,0 +1,157 @@
+<#
+.SYNOPSIS
+    Start The Logos: prepares dependencies, builds the interface if needed,
+    starts the local server on http://127.0.0.1:8000 and opens the browser.
+
+.PARAMETER NoBrowser
+    Do not open the browser automatically.
+
+.PARAMETER Rebuild
+    Force a rebuild of the frontend.
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File .\start.ps1
+#>
+[CmdletBinding()]
+param(
+    [switch]$NoBrowser,
+    [switch]$Rebuild
+)
+
+$ErrorActionPreference = 'Stop'
+$Root = $PSScriptRoot
+Set-Location $Root
+
+function Write-Step([string]$Message) { Write-Host "  - $Message" -ForegroundColor DarkGray }
+function Write-Ok([string]$Message) { Write-Host "  + $Message" -ForegroundColor Green }
+function Write-Warn([string]$Message) { Write-Host "  ! $Message" -ForegroundColor Yellow }
+function Stop-WithError([string]$Message) {
+    Write-Host "  x $Message" -ForegroundColor Red
+    Write-Host ""
+    Read-Host "Press Enter to close" | Out-Null
+    exit 1
+}
+
+function Get-EnvValue([string]$Name, [string]$Default) {
+    $value = [Environment]::GetEnvironmentVariable($Name)
+    if (-not $value -and (Test-Path (Join-Path $Root '.env'))) {
+        $line = Get-Content (Join-Path $Root '.env') | Where-Object { $_ -match "^\s*$Name\s*=" } | Select-Object -First 1
+        if ($line) { $value = ($line -split '=', 2)[1].Trim().Trim('"').Trim("'") }
+    }
+    if ($value) { return $value }
+    return $Default
+}
+
+function Test-Url([string]$Url) {
+    try {
+        $null = Invoke-RestMethod -Uri $Url -TimeoutSec 3 -UseBasicParsing
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+$HostName = Get-EnvValue 'LOGOS_HOST' '127.0.0.1'
+$Port = Get-EnvValue 'LOGOS_PORT' '8000'
+$OllamaUrl = Get-EnvValue 'OLLAMA_URL' 'http://127.0.0.1:11434'
+$AppUrl = "http://${HostName}:${Port}"
+
+Write-Host ""
+Write-Host "  THE LOGOS" -ForegroundColor White
+Write-Host "  Reason. Wisdom. Action." -ForegroundColor DarkYellow
+Write-Host ""
+
+# Already running? Just open it.
+if (Test-Url "$AppUrl/api/health") {
+    Write-Ok "The Logos is already running at $AppUrl"
+    if (-not $NoBrowser) { Start-Process $AppUrl }
+    exit 0
+}
+
+# --- Prerequisites ---------------------------------------------------------
+if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+    Stop-WithError "uv was not found. Install it from https://docs.astral.sh/uv/ and try again."
+}
+if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+    Stop-WithError "Node.js (npm) was not found. Install Node.js LTS and try again."
+}
+
+$busy = Get-NetTCPConnection -LocalPort ([int]$Port) -State Listen -ErrorAction SilentlyContinue
+if ($busy) {
+    $owner = (Get-Process -Id $busy[0].OwningProcess -ErrorAction SilentlyContinue).ProcessName
+    Stop-WithError "Port $Port is already in use by '$owner'. Close it or set LOGOS_PORT in .env."
+}
+
+# --- Backend dependencies -------------------------------------------------
+Write-Step "Checking Python environment"
+& uv sync --frozen --quiet
+if ($LASTEXITCODE -ne 0) { Stop-WithError "uv sync failed." }
+Write-Ok "Python environment ready"
+
+# --- Frontend ---------------------------------------------------------------
+$Frontend = Join-Path $Root 'frontend'
+$Index = Join-Path $Frontend 'dist\index.html'
+
+if (-not (Test-Path (Join-Path $Frontend 'node_modules'))) {
+    Write-Step "Installing interface dependencies (first run only)"
+    Push-Location $Frontend
+    & npm ci --no-fund --no-audit --loglevel=error
+    $code = $LASTEXITCODE
+    Pop-Location
+    if ($code -ne 0) { Stop-WithError "npm ci failed." }
+}
+
+$needsBuild = $Rebuild -or -not (Test-Path $Index)
+if (-not $needsBuild) {
+    $built = (Get-Item $Index).LastWriteTimeUtc
+    $sources = @(Get-ChildItem (Join-Path $Frontend 'src') -Recurse -File) +
+        @(Get-Item (Join-Path $Frontend 'index.html'), (Join-Path $Frontend 'package.json'), (Join-Path $Frontend 'vite.config.ts'))
+    $needsBuild = [bool]($sources | Where-Object { $_.LastWriteTimeUtc -gt $built } | Select-Object -First 1)
+}
+if ($needsBuild) {
+    Write-Step "Building interface"
+    Push-Location $Frontend
+    & npm run build --silent
+    $code = $LASTEXITCODE
+    Pop-Location
+    if ($code -ne 0) { Stop-WithError "Interface build failed." }
+}
+Write-Ok "Interface ready"
+
+# --- Ollama -----------------------------------------------------------------
+if (Test-Url "$OllamaUrl/api/tags") {
+    Write-Ok "Ollama reachable at $OllamaUrl"
+} else {
+    Write-Warn "Ollama is not reachable at $OllamaUrl. Start Ollama; The Logos will connect when it is available."
+}
+
+# --- Server -----------------------------------------------------------------
+Write-Step "Starting server at $AppUrl"
+$server = Start-Process -FilePath 'uv' -ArgumentList @('run', '--frozen', 'python', '-m', 'backend.main') `
+    -WorkingDirectory $Root -NoNewWindow -PassThru
+
+$ready = $false
+for ($i = 0; $i -lt 60; $i++) {
+    if ($server.HasExited) { break }
+    if (Test-Url "$AppUrl/api/health") { $ready = $true; break }
+    Start-Sleep -Milliseconds 500
+}
+if (-not $ready) {
+    if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
+    Stop-WithError "The server did not start. See the messages above."
+}
+
+Write-Ok "The Logos is running at $AppUrl"
+Write-Host ""
+Write-Host "  Close this window or press Ctrl+C to stop." -ForegroundColor DarkGray
+Write-Host ""
+if (-not $NoBrowser) { Start-Process $AppUrl }
+
+try {
+    Wait-Process -Id $server.Id
+} finally {
+    if (-not $server.HasExited) {
+        # Stop the server and its child python process.
+        & taskkill /PID $server.Id /T /F 2>$null | Out-Null
+    }
+}

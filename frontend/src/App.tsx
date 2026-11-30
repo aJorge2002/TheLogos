@@ -1,0 +1,242 @@
+import { useEffect, useMemo, useState } from "react";
+import type { Conversation } from "./api/types";
+import { ChatView } from "./components/ChatView";
+import { Composer } from "./components/Composer";
+import { ConfirmDialog } from "./components/Dialog";
+import { CloseIcon, MenuIcon } from "./components/icons";
+import { ModelSelector } from "./components/ModelSelector";
+import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
+import { Sidebar, type Health } from "./components/Sidebar";
+import { useChat } from "./hooks/useChat";
+import { useSystem } from "./hooks/useSystem";
+
+const MODEL_KEY = "logos.selectedModel";
+
+function readStoredModel(): string | null {
+  try {
+    return localStorage.getItem(MODEL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export default function App() {
+  const system = useSystem();
+  const chat = useChat();
+  const [selectedModel, setSelectedModel] = useState<string | null>(readStoredModel);
+  const [draft, setDraft] = useState("");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Conversation | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const { models, settings } = system;
+  const activeModel = useMemo(() => models.find((m) => m.id === selectedModel) ?? null, [models, selectedModel]);
+
+  // Keep a valid selection: stored choice → configured default → first available.
+  useEffect(() => {
+    if (models.length === 0 || activeModel) return;
+    const fallback =
+      models.find((m) => m.name === settings?.default_model && (!settings?.default_provider || m.provider === settings.default_provider)) ??
+      models[0];
+    setSelectedModel(fallback.id);
+  }, [models, activeModel, settings]);
+
+  useEffect(() => {
+    try {
+      if (selectedModel) localStorage.setItem(MODEL_KEY, selectedModel);
+    } catch {
+      // Storage unavailable (private mode); selection still works for this session.
+    }
+  }, [selectedModel]);
+
+  // When opening a conversation, switch to the model it last used (if still available).
+  const conversationModel = chat.activeConversation
+    ? `${chat.activeConversation.provider}/${chat.activeConversation.model}`
+    : null;
+  useEffect(() => {
+    if (conversationModel && models.some((m) => m.id === conversationModel)) setSelectedModel(conversationModel);
+    // Only when switching conversations, not on every list refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat.activeId]);
+
+  // When the backend comes back, reload the history.
+  useEffect(() => {
+    if (!system.backendDown) void chat.refreshConversations();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [system.backendDown]);
+
+  const health: Health = system.backendDown
+    ? "down"
+    : !system.status
+      ? "unknown"
+      : system.status.status === "ok"
+        ? "ok"
+        : "degraded";
+
+  const disabledReason = system.backendDown
+    ? "The backend is unreachable"
+    : !activeModel
+      ? system.modelsLoading
+        ? "Loading models…"
+        : "No model available — is Ollama running?"
+      : undefined;
+
+  async function handleSend() {
+    if (!activeModel) return;
+    const text = draft;
+    setDraft("");
+    const accepted = await chat.send(text, activeModel);
+    if (!accepted) setDraft((current) => current || text);
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    try {
+      await chat.deleteConversation(pendingDelete.id);
+      setPendingDelete(null);
+    } catch (e) {
+      chat.setError(e instanceof Error ? e.message : String(e));
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const sidebar = (
+    <Sidebar
+      conversations={chat.conversations}
+      listState={chat.listState}
+      activeId={chat.activeId}
+      streamingId={chat.streamingId}
+      health={health}
+      onNew={() => {
+        chat.newConversation();
+        setDrawerOpen(false);
+        document.getElementById("composer")?.focus();
+      }}
+      onOpen={(id) => {
+        void chat.openConversation(id);
+        setDrawerOpen(false);
+      }}
+      onRename={chat.renameConversation}
+      onDelete={setPendingDelete}
+      onSettings={(tab) => {
+        setSettingsTab(tab);
+        setDrawerOpen(false);
+        void system.refreshStatus();
+      }}
+    />
+  );
+
+  return (
+    <div className="flex h-full">
+      <div className="hidden md:block">{sidebar}</div>
+
+      {drawerOpen && (
+        <div className="fixed inset-0 z-40 md:hidden">
+          <div className="absolute inset-0 bg-black/60" onClick={() => setDrawerOpen(false)} />
+          <div className="relative h-full w-72">
+            {sidebar}
+            <button
+              type="button"
+              className="icon-btn absolute top-3 -right-11 bg-ash"
+              onClick={() => setDrawerOpen(false)}
+              aria-label="Close menu"
+            >
+              <CloseIcon />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <main className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-3 sm:px-5">
+          <button type="button" className="icon-btn md:hidden" onClick={() => setDrawerOpen(true)} aria-label="Open menu">
+            <MenuIcon size={18} />
+          </button>
+          <h2 className="min-w-0 flex-1 truncate font-serif text-base text-parchment">
+            {chat.activeConversation?.title ?? "New conversation"}
+          </h2>
+          <ModelSelector
+            models={models}
+            value={selectedModel}
+            onChange={setSelectedModel}
+            loading={system.modelsLoading}
+            error={system.modelsError}
+            disabled={chat.isStreaming}
+          />
+        </header>
+
+        {system.backendDown && (
+          <div role="alert" className="flex items-center justify-between gap-3 border-b border-terracotta/40 bg-terracotta/10 px-5 py-2 text-sm text-terracotta">
+            <span>The Logos backend is unreachable. Start it with start.ps1, then retry.</span>
+            <button type="button" className="btn-ghost py-1" onClick={() => void system.refreshAll()}>
+              Retry
+            </button>
+          </div>
+        )}
+        {!system.backendDown && system.modelsError && (
+          <div role="alert" className="border-b border-amber/40 bg-amber/10 px-5 py-2 text-sm text-amber">
+            {system.modelsError}
+          </div>
+        )}
+
+        <ChatView conversationId={chat.activeId} messages={chat.messages} loading={chat.loading} />
+
+        {chat.error && (
+          <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
+            <div role="alert" className="mb-2 flex items-start justify-between gap-3 rounded-md border border-terracotta/50 bg-terracotta/10 px-3 py-2 text-sm text-terracotta">
+              <span>{chat.error}</span>
+              <button type="button" className="shrink-0 text-terracotta/80 hover:text-terracotta" onClick={() => chat.setError(null)} aria-label="Dismiss error">
+                <CloseIcon size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <Composer
+          value={draft}
+          onChange={setDraft}
+          onSend={handleSend}
+          onStop={chat.stop}
+          streaming={chat.isStreaming}
+          disabled={!!disabledReason}
+          disabledReason={disabledReason}
+        />
+      </main>
+
+      {settingsTab && (
+        <SettingsDialog
+          initialTab={settingsTab}
+          settings={settings}
+          models={models}
+          modelsError={system.modelsError}
+          status={system.status}
+          backendDown={system.backendDown}
+          activeModel={activeModel}
+          onSave={system.saveSettings}
+          onRefresh={system.refreshAll}
+          onClose={() => setSettingsTab(null)}
+        />
+      )}
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title="Delete conversation"
+          message={
+            <>
+              “{pendingDelete.title}” and its {pendingDelete.message_count} messages will be permanently deleted. This
+              cannot be undone.
+            </>
+          }
+          confirmLabel="Delete permanently"
+          busy={deleting}
+          onConfirm={confirmDelete}
+          onCancel={() => setPendingDelete(null)}
+        />
+      )}
+    </div>
+  );
+}

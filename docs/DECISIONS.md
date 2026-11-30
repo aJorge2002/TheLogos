@@ -1,10 +1,70 @@
 # Decisions
 
-* **Python 3.12** – chosen for its latest language features and compatibility with FastAPI.
-* **FastAPI** – asynchronous, type‑safe, and well‑suited for rapid API development.
-* **uv** – lightweight dependency resolver for reproducible installs.
-* **HTTPX** – async HTTP client used to communicate with the Ollama server.
-* **Pydantic** – for schema validation and serialization.
-* **Pytest + httpx** – provide deterministic tests without external network calls.
+Each entry: decision — reason. Newest first within each group.
 
-All decisions aim to keep the codebase simple, testable, and secure.
+## V1 (2026-11-30)
+
+### Backend
+
+- **Replaced `database.py` with `backend/mnemosyne`** — the old module built SQL by string
+  interpolation, ignored its parameters and failed 9 of its tests. Rewritten with bound
+  parameters only, FK cascade, WAL, `PRAGMA user_version` schema versioning.
+- **Connection per operation** — SQLite connections are cheap; avoids sharing one connection
+  across FastAPI's thread pool and event loop.
+- **`activity` counter for recency ordering** — Windows clock resolution made `updated_at`
+  values tie, giving nondeterministic "most recent first" order.
+- **Database at `data/logos.db`** (configurable via `LOGOS_DATA_DIR`) — replaces the
+  root-level `test.db`; `data/` is git-ignored.
+- **App factory `create_app(config, registry)`** — tests inject a temp data dir and a fake
+  provider instead of monkeypatching `httpx.AsyncClient` globally.
+- **Provider protocol (`backend/nous`)** — `list_models()` + `stream_chat()` yielding typed
+  events. The API and UI only see provider-neutral types, so providers are interchangeable.
+- **Ollama is the default and only provider unless configured** — an OpenAI-compatible
+  provider is registered only when `LOGOS_OPENAI_BASE_URL` is set. It covers local servers
+  (LM Studio, llama.cpp) and cloud APIs. No data goes to an external service without that
+  explicit configuration; the UI labels non-local providers as external.
+- **Provider configuration via environment, preferences via SQLite** — endpoints and keys are
+  trusted backend configuration (not editable from the browser); user preferences are.
+- **Unified NDJSON event stream** (`start`/`thinking`/`delta`/`done`/`error`) for both the
+  persistent and the stateless `/api/chat` endpoint. Replaces the raw Ollama passthrough so the
+  frontend does not depend on a provider's wire format.
+- **Validation before streaming** — unknown model → `400`, unreachable provider → `503`, as
+  regular JSON errors, and nothing is stored.
+- **Cancellation by client disconnect** — Stop aborts the fetch; the server closes the upstream
+  stream (stopping Ollama) and persists the partial reply as `cancelled`. Verified live: the
+  upstream closes within ~1 s. No separate cancel endpoint is needed.
+- **`/api/health` is backend liveness only** — previously it returned 503 when Ollama was down,
+  which made "backend down" and "Ollama down" indistinguishable. Provider status is in `/api/status`.
+- **Reasoning ("thinking") stored separately** from the answer, and excluded from context.
+- **Context window = system prompt + last N usable messages** (default 20); failed or
+  in-progress replies are excluded; cancelled partial replies are included.
+- **`TrustedHostMiddleware`** — protects the unauthenticated local API from DNS rebinding.
+- **anyio instead of pytest-asyncio** — anyio already ships with Starlette; one fewer dependency.
+  pytest moved to the `dev` dependency group.
+- **`python -m pytest` / `python -m backend.main`** — Windows Application Control blocks the
+  `pytest.exe` shim on the development machine; module invocation avoids launcher executables.
+
+### Frontend
+
+- **React 19, Vite 8, Tailwind CSS 4, TypeScript 7** — current stable toolchain at build time.
+- **Minimal runtime dependencies**: `react-markdown` + `remark-gfm` only. No router, no state
+  library, no syntax highlighter (code blocks are styled and copyable).
+- **No external requests** — system fonts (Palatino Linotype, Segoe UI, Cascadia) instead of
+  web fonts or CDNs.
+- **Built UI served by the backend** — one process, one port, same origin, no CORS.
+- **Conversations are created lazily** on the first message, so "New conversation" never leaves
+  empty entries; a conversation created for a message the server rejects is removed again.
+- **Streaming tokens are applied once per animation frame** to keep Markdown re-rendering cheap.
+- **One generation at a time** — a single local GPU; the model selector and composer are locked
+  while a reply streams. Switching conversations does not interrupt it.
+- **Deletion requires a confirmation dialog** (human approval for destructive operations).
+
+### Tooling
+
+- **Local Git repository** initialised with a baseline commit of the as-found state.
+- **`start.ps1` / `start.cmd`** — dependency check, conditional frontend build, Ollama check,
+  port check, health wait, browser launch.
+
+## Pre-V1 (kept)
+
+- Python 3.12, FastAPI, uv, HTTPX, Pydantic, pytest — unchanged.

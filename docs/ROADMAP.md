@@ -1,8 +1,31 @@
 # Roadmap
 
-- **Milestone 1** – Backend skeleton with health and model listing endpoints, unit tests, and documentation.
-- **Milestone 2** – Add OpenAI-compatible chat endpoint and authentication.
-- **Milestone 3** – Frontend scaffold and API integration.
-- **Milestone 4** – Persist user data in SQLite and add multi‑user support.
+## V1 — Usable local hub ✅
 
-Each milestone builds incrementally on the previous ones.
+Launch the app, choose a local model, hold a streaming conversation, stop generation, close and
+reopen, and find previous conversations. See [PROGRESS.md](PROGRESS.md).
+
+## V1.x — Hardening and polish (candidates)
+
+- Regenerate / edit-and-resend a message
+- Search conversation history
+- Export a conversation (Markdown / JSON) and database backup
+- Syntax highlighting in code blocks (lazy-loaded)
+- Token-aware context trimming (use model context length instead of message count)
+- Per-conversation system prompt
+- Browser E2E tests automated (e.g. Playwright) rather than manual
+
+## Future modules
+
+Designed for, not yet built. Each becomes a package under `backend/` with its own router.
+
+| Module | Domain |
+|---|---|
+| **Nous** | Intelligence and reasoning — *V1: provider abstraction, context management* |
+| **Mnemosyne** | Memory and knowledge — *V1: conversation persistence*; next: notes, document retrieval |
+| **Praxis** | Automation and execution (tool use, scheduled workflows; requires approval gates) |
+| **Techne** | Software engineering assistance |
+| **Sophia** | Education and research |
+| **Agora** | Business management |
+| **Arete** | Personal development |
+| **Genesis** | Neural network experimentation |

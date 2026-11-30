@@ -1,12 +1,39 @@
 # Project Conventions
 
-- All code lives in the project root.
-- The backend is the sole entry point; the frontend will be added later.
-- Use Python 3.12 and uvicorn for the server.
-- SQLite is the single source of truth; currently omitted for this milestone.
-- All external services (Ollama) are accessed via a trusted backend configuration.
-- Security boundaries: the server binds to 127.0.0.1:8000 and does not expose any port to the network.
-- Typed API schemas use Pydantic models.
-- Structured errors are returned as JSON with `detail` and `status` fields.
-- Testing uses Pytest and HTTPX; tests are located under `backend/tests`.
-- Development workflow: write tests → implement minimal change → run tests → commit.
+Guidance for anyone (human or AI agent) working on The Logos.
+
+## Layout
+
+- `backend/` — Python 3.12 FastAPI application (the only server process).
+  - `app.py` application factory · `main.py` entry point · `config.py` environment configuration
+  - `mnemosyne/` SQLite memory (conversations, messages, settings)
+  - `nous/` intelligence providers (Ollama, OpenAI-compatible), context management
+  - `api/` HTTP routers (system, conversations, chat)
+  - `tests/` pytest suite
+- `frontend/` — React + TypeScript + Vite + Tailwind CSS. Built to `frontend/dist`, which the backend serves.
+- `docs/` — architecture, roadmap, progress, decisions.
+- `start.ps1` / `start.cmd` — Windows launcher. `test.ps1` — full test suite.
+
+## Rules
+
+- SQLite (`data/logos.db`) is the single source of truth for conversations and settings.
+- Every SQL statement uses bound parameters. Never interpolate input into SQL.
+- External services are reached only through providers in `backend/nous`, configured by
+  environment variables (`.env`). No provider other than local Ollama is enabled by default.
+  Never send application data to an external service without explicit configuration.
+- The server binds to `127.0.0.1:8000` and rejects non-local `Host` headers.
+- Secrets live only in the environment / git-ignored `.env`; never in code, SQLite, or API responses.
+- Typed API schemas use Pydantic models (`backend/schemas.py`); frontend mirrors them in `frontend/src/api/types.ts`.
+- Errors are JSON with `detail` and `status` fields (plus `code` for provider errors).
+- Chat replies stream as NDJSON events (`start`, `thinking`, `delta`, `done`, `error`).
+- Destructive operations (e.g. deleting a conversation) require explicit user confirmation in the UI.
+
+## Workflow
+
+- Write tests → implement the minimal change → run tests → commit a local Git checkpoint.
+- Run everything with `.\test.ps1`. Backend alone: `uv run python -m pytest`.
+  (Use `python -m pytest`: Windows Application Control blocks the `pytest.exe` shim on this machine.)
+- Tests must not touch the real database or a real Ollama: use `create_app(config, registry)` with a
+  temporary data directory and a fake provider (`backend/tests/conftest.py`).
+- Update `docs/PROGRESS.md` and `docs/DECISIONS.md` when milestones land or decisions change.
+- Do not scan `.venv`, `venv`, or `node_modules`.
