@@ -55,6 +55,14 @@ const components: Components = {
   a({ node: _node, ...props }) {
     return <a {...props} target="_blank" rel="noopener noreferrer" />;
   },
+  // Only Library images: an image from elsewhere would make the app contact the internet, and
+  // models invent file paths. Anything else is shown as its description.
+  img({ node: _node, src, alt }) {
+    if (typeof src === "string" && /^\/api\/library\/\d+\/file$/.test(src)) {
+      return <img src={src} alt={alt ?? ""} className="my-2 max-h-96 rounded border border-line" />;
+    }
+    return <span className="text-muted">{alt || "image"}</span>;
+  },
 };
 
 /** Markdown renderer. Raw HTML in model output is not rendered. */

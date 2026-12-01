@@ -2,6 +2,23 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Removing things from pictures (2026-11-30)
+
+- Found live: asked to "remove the bridge", a model analysed pixels with `run_python` until the step
+  limit instead of editing. The engine itself could do it (verified first, 41 s).
+- **`generate_image` gains `remove`**: models fill a named field more reliably than they follow advice.
+  With `remove`, the tool (1) puts it in the negative prompt, (2) repaints fully (strength 1),
+  (3) drops every phrase of the prompt that names the removed thing or says "no …" (image models act
+  on every word: "no dock" paints a dock), and (4) widens the box sideways and below by a quarter
+  (models draw boxes too tight; leftovers stayed at the edges) but never upward (the sky above an
+  object holds things that must stay, like the moon).
+- **Edits keep the reference's shape**: without a size, the nearest size to the reference's aspect is
+  used, not square (which cropped landscape photos).
+- **The model is told it has not seen an edit's result** and not to add links: it described results
+  it could not see and invented file paths.
+- **Chat shows images only from the Library** (`/api/library/<id>/file`). A model-written image link
+  to the internet would make the app contact it; invented paths showed as broken images.
+
 ## Launcher restarts an outdated server (2026-11-30)
 
 - **`/api/health` reports `started_at`**; `start.ps1` compares it with the newest modification

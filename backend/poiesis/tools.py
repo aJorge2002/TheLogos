@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import tempfile
 from pathlib import Path
@@ -38,6 +39,42 @@ def _edit_area(value: Any) -> tuple[float, float, float, float]:
     return x0, y0, x1, y1
 
 
+def _closest_size(reference: Path) -> str:
+    """The size whose shape is nearest the reference's, so an edit does not crop the picture."""
+    from PIL import Image
+
+    try:
+        with Image.open(reference) as image:
+            ratio = image.width / image.height
+    except OSError:
+        return "square"
+    return min(SIZES, key=lambda name: abs(math.log(ratio * SIZES[name][1] / SIZES[name][0])))
+
+
+def _widen(box: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    """Models draw boxes too tight, and anything left at the edge stays in the picture: add a quarter
+    of the box's width on each side (at least 3% of the picture) and a little below. The top is kept:
+    above an object is usually sky, where a wider box repaints things that should stay (the moon)."""
+    x0, y0, x1, y1 = box
+    dx = max((x1 - x0) / 4, 0.03)
+    return max(0.0, x0 - dx), y0, min(1.0, x1 + dx), min(1.0, y1 + 0.03)
+
+
+def _fill_prompt(prompt: str, remove: str) -> str:
+    """What to paint where something is removed: the prompt without any phrase that names the
+    removed thing or negates something. Image models act on every word, so 'no dock' paints a dock."""
+    words = [w for w in re.findall(r"[a-z]+", remove.lower()) if len(w) >= 3]
+    clauses = re.split(r"(?<=[.,;])\s+|\s+(?:with|and)\s+(?=(?:a|an|the|some)\s)", prompt)
+    keep = [
+        c.strip(" ,.;")
+        for c in clauses
+        if not re.search(r"\b(no|not|without|remove[ds]?|removing)\b", c.lower())
+        and not any(re.search(rf"\b{w}", c.lower()) for w in words)
+    ]
+    scene = ", ".join(c for c in keep if c)
+    return f"{scene}, seamlessly continuing the surrounding scene" if scene else "the surrounding scene, seamlessly continued"
+
+
 async def generate_image(arguments: dict[str, Any], context: ToolContext) -> ToolResult:
     engine = context.images
     if engine is None or not engine.installed:
@@ -46,13 +83,18 @@ async def generate_image(arguments: dict[str, Any], context: ToolContext) -> Too
     edit_area = _edit_area(arguments["edit_area"]) if "edit_area" in arguments else None
     if edit_area is not None and reference is None:
         raise ToolError("edit_area needs a reference_image to edit")
-    strength = float(arguments.get("strength", 0.6))
+    remove = str(arguments.get("remove") or "").strip()
+    if remove and edit_area is None:
+        raise ToolError("remove needs an edit_area: the box around what should disappear")
+    if remove and edit_area is not None:
+        edit_area = _widen(edit_area)
+    strength = 1.0 if remove else float(arguments.get("strength", 0.6))
     if not 0.05 <= strength <= 1.0:
         raise ToolError("strength must be between 0.05 and 1")
     request = ImageRequest(
-        prompt=arguments["prompt"].strip(),
-        negative_prompt=arguments.get("negative_prompt") or ImageRequest.negative_prompt,
-        size=arguments.get("size", "square"),
+        prompt=_fill_prompt(arguments["prompt"], remove) if remove and arguments["prompt"].strip() else arguments["prompt"].strip(),
+        negative_prompt=", ".join(filter(None, [remove, arguments.get("negative_prompt") or ImageRequest.negative_prompt])),
+        size=arguments.get("size") or (_closest_size(reference) if reference is not None else "square"),
         quality=arguments.get("quality", "standard"),
         seed=arguments.get("seed"),
         reference=reference,
@@ -77,8 +119,9 @@ async def generate_image(arguments: dict[str, Any], context: ToolContext) -> Too
         item = context.library.add_generated(path, path.name, meta)
     return ToolResult(
         f"Created {meta['mode']} image {meta['size']} in {meta['seconds']} s (seed {meta['seed']}) and saved it "
-        f"to the Library as item {item['id']} ('{item['name']}'). It is shown to the user. To refine it, call "
-        f"generate_image with reference_image={item['id']}.",
+        f"to the Library as item {item['id']} ('{item['name']}'). The chat already shows it: do not add a link or image. To refine it, call "
+        f"generate_image with reference_image={item['id']}."
+        + (" You have not seen the result: do not describe it; ask the user whether it looks right." if edit_area else ""),
         [context.library.attachment(item)],
     )
 
@@ -91,6 +134,11 @@ def image_tools() -> list[Tool]:
                 "Create an image on this computer from a description (about 20–60 seconds). Describe the "
                 "subject, setting, lighting, style and camera, as for a photographer. Optionally start from "
                 "a library image (reference_image + strength), or repaint only part of it (edit_area). "
+                "To remove something from a picture: reference_image = its library id, edit_area = a box "
+                "around it with a generous margin, remove = what must disappear, prompt = only what should "
+                "be there instead, with the photo's light and time of day (e.g. 'calm lake water at night, "
+                "moonlit, reflecting the dark forest'). To replace or change "
+                "something, the same without remove. Never edit photos with run_python. "
                 "The image model cannot write legible text: leave words, logos and slogans out of the prompt."
             ),
             parameters={
@@ -98,11 +146,12 @@ def image_tools() -> list[Tool]:
                 "properties": {
                     "prompt": {"type": "string", "description": "What the image shows, in detail"},
                     "negative_prompt": {"type": "string", "description": "What to avoid (optional)"},
-                    "size": {"type": "string", "enum": list(SIZES), "description": "square (default), portrait, landscape, story or banner"},
+                    "size": {"type": "string", "enum": list(SIZES), "description": "square, portrait, landscape, story or banner (default: the reference's shape, else square)"},
                     "quality": {"type": "string", "enum": list(QUALITY_STEPS), "description": "draft (fastest), standard (default) or high"},
                     "reference_image": {"type": "integer", "description": "Library id of an image to start from"},
                     "strength": {"type": "number", "description": "0.1–1: how much to change the reference (default 0.6)"},
-                    "edit_area": {"type": "array", "description": "[left, top, right, bottom] fractions: repaint only this part of the reference"},
+                    "edit_area": {"type": "array", "description": "[left, top, right, bottom] as fractions of the reference (0,0 = top left): repaint only this box; the rest stays exactly as it was"},
+                    "remove": {"type": "string", "description": "With edit_area: what must disappear, named as it looks in the picture, with synonyms (e.g. 'wooden dock, pier, walkway')"},
                     "seed": {"type": "integer", "description": "Repeat a previous image exactly (optional)"},
                 },
                 "required": ["prompt"],

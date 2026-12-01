@@ -115,6 +115,70 @@ async def test_reference_image_is_passed_to_the_engine(app):
     assert app.state.library.get(result.attachments[0]["id"])["meta"]["reference_image"] == ref["id"]
 
 
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "dimensions, expected",
+    [((5306, 3770), "landscape"), ((3770, 5306), "portrait"), ((800, 800), "square"), ((1920, 1080), "banner"), ((1080, 1920), "story")],
+)
+async def test_edits_keep_the_reference_shape_unless_a_size_is_given(app, dimensions, expected):
+    path = app.state.library.folder.parent / f"ref-{dimensions[0]}x{dimensions[1]}.png"
+    buffer = io.BytesIO()
+    Image.new("RGB", dimensions, (20, 40, 80)).save(buffer, "PNG")
+    path.write_bytes(buffer.getvalue())
+    ref = app.state.library.add_generated(path, path.name, {"tool": "test"})
+    engine = FakeEngine()
+    tool = TOOLS["generate_image"]
+    await tool.run({"prompt": "calm lake", "reference_image": ref["id"], "edit_area": [0.3, 0.4, 0.7, 1]}, context(app, engine))
+    await tool.run({"prompt": "calm lake", "reference_image": ref["id"], "size": "square"}, context(app, engine))
+    assert [r.size for r in engine.requests] == [expected, "square"]
+
+
+@pytest.mark.anyio
+async def test_remove_keeps_the_object_out_and_repaints_fully(app):
+    ref = app.state.library.add_generated(_write(app, "dock.png"), "dock.png", {"tool": "test"})
+    engine = FakeEngine()
+    await TOOLS["generate_image"].run(
+        {"prompt": "calm lake water", "reference_image": ref["id"], "edit_area": [0.3, 0.4, 0.7, 1], "remove": "wooden dock", "strength": 0.6},
+        context(app, engine),
+    )
+    request = engine.requests[0]
+    assert request.negative_prompt.startswith("wooden dock")
+    assert request.strength == 1.0
+    assert request.edit_area == pytest.approx((0.2, 0.4, 0.8, 1.0))  # wider sideways: tight boxes leave edges; top kept
+
+
+@pytest.mark.anyio
+async def test_remove_cleans_the_prompt_of_what_should_disappear(app):
+    ref = app.state.library.add_generated(_write(app, "dock3.png"), "dock3.png", {"tool": "test"})
+    engine = FakeEngine()
+    result = await TOOLS["generate_image"].run(
+        {
+            "prompt": "A serene mountain lake at night with a wooden dock, calm blue water with reflections. No bridge or dock structure in the center.",
+            "reference_image": ref["id"], "edit_area": [0.3, 0.4, 0.7, 1], "remove": "wooden dock, bridge",
+        },
+        context(app, engine),
+    )
+    prompt = engine.requests[0].prompt.lower()
+    assert "dock" not in prompt and "bridge" not in prompt and "no " not in prompt
+    assert "calm blue water with reflections" in prompt
+    assert "not seen" in result.text.lower()
+
+
+@pytest.mark.anyio
+async def test_remove_needs_an_edit_area(app):
+    ref = app.state.library.add_generated(_write(app, "dock2.png"), "dock2.png", {"tool": "test"})
+    with pytest.raises(ToolError, match="edit_area"):
+        await TOOLS["generate_image"].run({"prompt": "lake", "reference_image": ref["id"], "remove": "dock"}, context(app, FakeEngine()))
+
+
+def test_description_teaches_removing_and_replacing_objects():
+    tool = TOOLS["generate_image"]
+    text = (tool.description + json.dumps(tool.parameters)).lower()
+    assert "remove" in tool.parameters["properties"] and "edit_area" in text
+    assert "run_python" in text  # never edit photos pixel by pixel with code
+
+
 def _write(app, name):
     path = app.state.library.folder.parent / name
     path.write_bytes(png())

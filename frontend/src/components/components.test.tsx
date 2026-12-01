@@ -50,6 +50,16 @@ describe("Markdown", () => {
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toContain("noopener");
   });
+
+  it("shows images only from the Library, never from the internet or made-up paths", () => {
+    const { container } = render(
+      <Markdown text={"![ours](/api/library/4/file) ![web](https://example.com/x.png) ![guess](C:/Users/x.png)"} />,
+    );
+    const sources = [...container.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+    expect(sources).toEqual(["/api/library/4/file"]);
+    expect(screen.getByText("web")).toBeTruthy();
+    expect(screen.getByText("guess")).toBeTruthy();
+  });
 });
 
 describe("MessageItem", () => {
