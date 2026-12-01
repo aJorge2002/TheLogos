@@ -9,13 +9,18 @@
 .PARAMETER Rebuild
     Force a rebuild of the frontend.
 
+.PARAMETER AppWindow
+    Open The Logos in its own app window (Microsoft Edge app mode: no tabs or address
+    bar, its own taskbar button). Falls back to the default browser if Edge is missing.
+
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\start.ps1
 #>
 [CmdletBinding()]
 param(
     [switch]$NoBrowser,
-    [switch]$Rebuild
+    [switch]$Rebuild,
+    [switch]$AppWindow
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,6 +32,10 @@ function Write-Ok([string]$Message) { Write-Host "  + $Message" -ForegroundColor
 function Write-Warn([string]$Message) { Write-Host "  ! $Message" -ForegroundColor Yellow }
 function Stop-WithError([string]$Message) {
     Write-Host "  x $Message" -ForegroundColor Red
+    if ($AppWindow) {
+        # Launched from the desktop icon with this window minimized: make the error visible.
+        $null = (New-Object -ComObject WScript.Shell).Popup($Message, 0, 'The Logos could not start', 16)
+    }
     Write-Host ""
     Read-Host "Press Enter to close" | Out-Null
     exit 1
@@ -56,6 +65,23 @@ $Port = Get-EnvValue 'LOGOS_PORT' '8000'
 $OllamaUrl = Get-EnvValue 'OLLAMA_URL' 'http://127.0.0.1:11434'
 $AppUrl = "http://${HostName}:${Port}"
 
+function Open-Logos {
+    if ($NoBrowser) { return }
+    if ($AppWindow) {
+        $edge = @(
+            "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+            "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
+        ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if ($edge) {
+            Start-Process -FilePath $edge -ArgumentList "--app=$AppUrl"
+            return
+        }
+    }
+    Start-Process $AppUrl
+}
+
+$Host.UI.RawUI.WindowTitle = 'The Logos server'
+
 Write-Host ""
 Write-Host "  THE LOGOS" -ForegroundColor White
 Write-Host "  Reason. Wisdom. Action." -ForegroundColor DarkYellow
@@ -64,7 +90,7 @@ Write-Host ""
 # Already running? Just open it.
 if (Test-Url "$AppUrl/api/health") {
     Write-Ok "The Logos is already running at $AppUrl"
-    if (-not $NoBrowser) { Start-Process $AppUrl }
+    Open-Logos
     exit 0
 }
 
@@ -145,7 +171,7 @@ Write-Ok "The Logos is running at $AppUrl"
 Write-Host ""
 Write-Host "  Close this window or press Ctrl+C to stop." -ForegroundColor DarkGray
 Write-Host ""
-if (-not $NoBrowser) { Start-Process $AppUrl }
+Open-Logos
 
 try {
     Wait-Process -Id $server.Id
