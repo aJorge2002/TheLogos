@@ -60,7 +60,7 @@ _INVENTED = [
     (re.compile(r"\b(licen[cs]ed|certified|accredited|insured|registered|qualified)\b", re.I), "licences or certifications"),
     (re.compile(r"\+?\d[\d\s().-]{7,}\d"), "a phone number"),
     (re.compile(r"\b(guarantee|guaranteed|24/7|same[- ]day|free (quote|estimate|delivery|consultation)s?)\b", re.I), "promises about service terms"),
-    (re.compile(r"\b(deliver|delivers|delivered|delivering|delivery|deliveries|opening hours|open (daily|every|from|until)|family[- ](run|owned)|our (team|staff) of|permanent home|new location|locally[- ]sourced|local (ingredients|producers|suppliers|farms?)|organic|eco[- ]friendly|sustainab(le|ly|ility)|emergenc(y|ies)|call[- ]outs?|responds? (promptly|quickly|fast))\b", re.I), "details about how they operate"),
+    (re.compile(r"\b((free|home|local|same[- ]day|next[- ]day) delivery|delivery (service|area|options?|available)|offer delivery|we deliver|deliver(ed|s)? (to|right to|straight to) (you|your)|opening hours|open (daily|every|from|until)|family[- ](run|owned)|our (team|staff) of|permanent home|new location|locally[- ]sourced|local (ingredients|producers|suppliers|farms?)|organic|eco[- ]friendly|sustainab(le|ly|ility)|emergenc(y|ies)|call[- ]outs?|responds? (promptly|quickly|fast))\b", re.I), "details about how they operate"),
     (re.compile(r"(#1\b|\bnumber one\b|\bbest in (town|the area|the city|the region)\b|\b(market|industry)[- ]leading\b)", re.I), "rankings"),
 ]
 

@@ -1,6 +1,40 @@
 # Progress
 
-## Current status: Images and marketing complete (2026-12-01)
+## Current status: Agora C–D — the company: departments, Web Studio, Outreach (2026-12-01)
+
+**Verified accomplishments** (live on a throwaway copy: copied database for knowledge, temporary
+websites folder, real Ollama `qwen3:8b` and the real Z-Image engine on the Arc GPU)
+- Three names typed into **Web Studio** and built with one press (Crumb & Co Bakery, Northside
+  HVAC, Bright Spark Electrical). Handoffs were created automatically; **Outreach drafted for one
+  business while Web Studio built the next**, and Sales was sent back "find contact details".
+- Trade inferred from the name (recorded as an assumption); design notes found on their own in the
+  design lectures (Topic 8.2, 8.3); themes by trade (bakery → editorial, HVAC/electrical → dark
+  premium); four photos per site, ~2 min each while the GPU is shared with the chat model.
+- Pages: one file, no external requests (checked in the browser), no horizontal scroll at 390 px,
+  yellow placeholders for unknown phone/email/address, previews by headless Edge in ~2 s each.
+- **Restart mid-build** (twice): the order resumed at its phase — copy not rewritten, and after a
+  kill during photo 3 only photos 3–4 were made. Interrupted orders now resume ahead of newer ones.
+- Owner flow in the interface: discard (asks first), approve, mark sent → prospect *Contacted*,
+  follow-up 2026-12-08, Sales follow-up order queued for that day; pipeline updated in Today.
+- Found live and fixed: Edge lingers after its screenshot (no pipes, kill the tree); the model
+  invented operating details ("delivered to your door", "locally sourced", "responds promptly to
+  emergencies") — now refused with the exact words quoted in the repair; it copied the template's
+  photo labels ("hero") — prompts must be descriptions and always carry the trade; "photo for a
+  website" made Z-Image paint fake web pages — reworded, UI/text in the negative prompt; outreach
+  wrote "Hi [First Name]" and "I saw you in local directories" — both refused; "urgent" as a
+  service name tripped the pressure check — now refused only in subjects.
+- Automated tests: **backend 463 passed** (+2 skipped), **frontend 83 passed**.
+
+**Known limitations**: an 8B model fails the strict copy checks some of the time (its repair can
+repeat the rejected answer) — the order fails clearly and **Retry** usually succeeds;
+`gpt-oss:20b` can be chosen for Web Studio in Business → Settings. Generated photos can still show
+garbled small text (e.g. a thermostat display). Department conversations appear in the chat
+history (one per attempt). No web access: contact details come from the owner.
+
+**Next**: Agora E (quotes, invoices, expenses) or G (connections, each approved: OpenStreetMap,
+email sending, publishing).
+
+## Images and marketing complete (2026-12-01)
 
 **Verified accomplishments**
 - Agora A-B (2026-12-01): live on a throwaway copy with qwen3:8b - 4 businesses imported from CSV;

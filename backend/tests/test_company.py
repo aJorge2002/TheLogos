@@ -264,6 +264,9 @@ def test_copy_validation_refuses_invented_facts():
     with pytest.raises(ValueError, match="services"):
         validate_copy({**COPY, "services": COPY["services"][:2]})
     assert invented_facts("Fresh bread every morning") == []
+    assert invented_facts("Delivering reliable heating and cooling") == []  # ordinary wording, not a claim
+    assert invented_facts("Cakes delivered to your door") and invented_facts("Do you offer delivery?")
+    assert invented_facts("Free delivery on all orders") and not invented_facts("Every step, from design to delivery")
 
 
 def test_extract_json():
