@@ -1,0 +1,532 @@
+"""Agora as a company: work orders, handoffs, Web Studio, Outreach, the Floor."""
+
+import json
+import re
+import time
+
+import anyio
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from backend.agora import outreach
+from backend.agora.company import DepartmentError, extract_json
+from backend.agora.orders import load_profile, save_profile
+from backend.agora.sitebuilder import DARK_ACCENTS, LIGHT_ACCENTS, THEMES, choose_theme, contrast, on_accent, render_site
+from backend.agora.webstudio import invented_facts, site_folder, slugify, validate_copy
+from backend.app import create_app
+from backend.config import AppConfig
+from backend.mnemosyne.store import SCHEMA_VERSION, Mnemosyne
+from backend.nous import ProviderRegistry, StreamEvent
+from backend.poiesis.engine import GeneratedImage
+from backend.praxis.tools import ToolContext
+from backend.tests.conftest import FakeProvider
+
+COPY = {
+    "business_name": "Crumb & Co Bakery",
+    "tagline": "Fresh bread, baked every morning",
+    "hero_headline": "Bread worth getting up for",
+    "hero_subheadline": "Loaves, pastries and cakes made by hand in small batches.",
+    "services": [
+        {"title": "Daily bread", "description": "Sourdough and tin loaves baked each morning. Come early for the best choice."},
+        {"title": "Pastries", "description": "Buttery croissants and buns. A small treat with your coffee."},
+        {"title": "Celebration cakes", "description": "Cakes made to order for birthdays and gatherings. Tell us what you have in mind."},
+    ],
+    "reasons": [
+        {"title": "Made by hand", "text": "Everything is shaped and baked in our own kitchen."},
+        {"title": "Small batches", "text": "We bake little and often, so it is fresh."},
+        {"title": "Friendly counter", "text": "Ask us anything about what is on the shelf today."},
+    ],
+    "about": "Crumb & Co is a neighbourhood bakery. We bake bread, pastries and cakes by hand. Drop in and say hello.",
+    "area_served": "",
+    "faqs": [
+        {"question": "Can I order a cake?", "answer": "Yes — get in touch with what you need."},
+        {"question": "Do you have gluten-free options?", "answer": "Ask us about what is available."},
+        {"question": "Can I reserve a loaf?", "answer": "Get in touch and we will see what we can do."},
+    ],
+    "cta_primary": "Get in touch",
+    "cta_secondary": "See what we bake",
+    "seo_title": "Crumb & Co Bakery — fresh bread and cakes",
+    "seo_description": "A neighbourhood bakery baking bread, pastries and celebration cakes by hand.",
+    "image_prompts": ["a bakery counter with fresh loaves", "sourdough loaves on a rack", "croissants on a tray", "a decorated cake"],
+}
+EMAIL = {
+    "subject": "A website for Crumb & Co",
+    "body": "Hi there,\n\nI walked past Crumb & Co and noticed you don't have a website, so I built one — the preview is attached. "
+    "If you like it, I can put it online for you. Would you like to see it live?\n\nAdrian",
+}
+
+
+class SmartProvider(FakeProvider):
+    """Answers each department's prompt by what it asks, whatever order the departments run in."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.copy = dict(COPY)
+        self.email = dict(EMAIL)
+        self.prompts = []
+        self.bad_first = set()  # prompt kinds answered wrongly once (to test the repair retry)
+
+    def answer(self, prompt):
+        if "That answer was not usable" in prompt:
+            kind = self.last_kind
+        elif "What kind of business" in prompt or "Qualify this local business" in prompt:
+            kind = "understand"
+        elif "You write the copy" in prompt:
+            kind = "copy"
+        elif "Outreach" in prompt:
+            kind = "email"
+        else:
+            kind = "other"
+        self.last_kind = kind
+        found = re.search(r"(?:Name|Business): ([^\n(]+)", prompt)
+        if found:  # a repair prompt repeats nothing: keep the name from the prompt before it
+            self.name = found.group(1).strip()
+        name = getattr(self, "name", "")
+        if kind in self.bad_first:
+            self.bad_first.discard(kind)
+            return "Sure! Here it is: not json"
+        if kind == "understand":
+            return json.dumps({"category": "bakery", "certain": True, "reason": "The name says bakery."})
+        if kind == "copy":
+            return "```json\n" + json.dumps({**self.copy, "business_name": name}) + "\n```"
+        if kind == "email":
+            return json.dumps({**self.email, "subject": f"A website for {name}"[:60], "body": self.email["body"].replace("Crumb & Co", name)})
+        return "ok"
+
+    async def stream_chat(self, model, messages, options, tools=None):
+        prompt = messages[-1].content
+        self.prompts.append(prompt)
+        self.calls.append({"model": model, "messages": messages, "options": options, "tools": tools})
+        await anyio.sleep(0)
+        yield StreamEvent("content", self.answer(prompt))
+        yield StreamEvent("done", stats={})
+
+
+class FakeEngine:
+    installed = True
+
+    def __init__(self, delay=0.0, fail_at=None):
+        self.requests = []
+        self.delay = delay
+        self.fail_at = fail_at
+
+    def status(self):
+        return {"installed": True}
+
+    async def generate(self, request):
+        if self.fail_at is not None and len(self.requests) == self.fail_at:
+            self.fail_at = None
+            raise RuntimeError("GPU out of memory")
+        self.requests.append(request)
+        if self.delay:
+            await anyio.sleep(self.delay)
+        return GeneratedImage(Image.new("RGB", (2000, 1000), (180, 155, 106)), {})
+
+
+async def fake_previews(folder):
+    for name in ("preview.png", "preview-mobile.png"):
+        Image.new("RGB", (10, 10)).save(folder / name)
+    return {"desktop": "preview.png", "mobile": "preview-mobile.png"}
+
+
+@pytest.fixture
+def provider():
+    return SmartProvider()
+
+
+@pytest.fixture
+def config(tmp_path):
+    return AppConfig(data_dir=tmp_path / "data", frontend_dist=None, sites_dir=tmp_path / "sites")
+
+
+@pytest.fixture
+def app(config, provider):
+    app = create_app(config, ProviderRegistry([provider]))
+    app.state.images = FakeEngine()
+    app.state.company.take_previews = fake_previews
+    return app
+
+
+@pytest.fixture
+def company(app):
+    return app.state.company
+
+
+def run(company, order_id):
+    return anyio.run(company.run_order, order_id)
+
+
+def profile_filled(store):
+    save_profile(store, {"owner_name": "Adrian", "agency_name": "PB Automations", "postal_address": "1 High St, Leeds", "reply_email": "hi@example.com"})
+
+
+# --- schema and records ----------------------------------------------------------------------------
+
+
+def test_fresh_database_has_the_company_tables(tmp_path):
+    store = Mnemosyne(tmp_path / "logos.db")
+    assert store.stats()["schema_version"] == SCHEMA_VERSION == 8
+    with store._connect() as conn:
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert {"work_orders", "sites", "outreach_drafts"} <= tables
+
+
+def test_orders_validate_department_and_kind(company):
+    with pytest.raises(ValueError):
+        company.orders.create("marketing", "build_site")
+    with pytest.raises(ValueError):
+        company.orders.create("web_studio", "draft_email")
+    order = company.orders.create("web_studio", "build_site", input={"x": 1})
+    assert (order["status"], order["input"], order["department_label"]) == ("queued", {"x": 1}, "Web Studio")
+
+
+def test_the_same_work_is_not_queued_twice(company):
+    first = company.build("Crumb & Co Bakery")
+    again = company.build("crumb & co bakery")
+    assert first["id"] == again["id"]
+    assert company.prospects.count() == 1
+
+
+def test_profile_defaults_and_validation(app):
+    store = app.state.store
+    profile = load_profile(store)
+    assert profile["follow_up_days"] == 7 and all(profile["auto_handoff"].values())
+    save_profile(store, {"agency_name": "PB", "auto_handoff": {"web_studio": False}, "models": {"outreach": "gpt-oss:20b"}})
+    profile = load_profile(store)
+    assert (profile["agency_name"], profile["auto_handoff"]["web_studio"], profile["models"]["outreach"]) == ("PB", False, "gpt-oss:20b")
+    with pytest.raises(ValueError):
+        save_profile(store, {"follow_up_days": 0})
+
+
+# --- the page builder -------------------------------------------------------------------------------
+
+
+def test_themes_keep_text_readable():
+    for theme in THEMES.values():
+        assert contrast(theme.text, theme.bg) >= 4.5, theme.key
+        assert contrast(theme.muted, theme.bg) >= 4.5, theme.key
+        assert contrast(theme.muted, theme.surface) >= 4.5, theme.key
+        assert contrast(theme.footer_text, theme.footer_bg) >= 4.5, theme.key
+        accents = DARK_ACCENTS if theme.dark else LIGHT_ACCENTS
+        for name, accent in accents.items():
+            assert contrast(accent, on_accent(theme)) >= 4.5, (theme.key, name)
+
+
+def test_theme_is_chosen_by_trade():
+    assert choose_theme("bakery")[0] == "editorial"
+    assert choose_theme("", "Northside HVAC")[0] == "premium"
+    assert choose_theme("electrician", "Bright Spark Electrical")[2] == "Electrician"
+    assert choose_theme("accountant")[0] == "minimal"
+    assert choose_theme("", "Zebra Things")[0] == "editorial"
+
+
+def page(**facts):
+    facts = {"name": "Crumb & Co Bakery", "location": "", "phone": "", "email": "", **facts}
+    return render_site(validate_copy(COPY), facts, theme_key="editorial", accent="#9a3412", schema_type="Bakery",
+                       images={"hero": "images/hero.jpg", "service1": "images/service1.jpg"}, credit="Site by PB")
+
+
+def test_page_makes_no_external_requests_and_marks_unknowns():
+    html = page()
+    assert not re.search(r"""(src|href)\s*=\s*["']?(https?:)?//""", html)
+    assert "url(http" not in html and "@import" not in html
+    assert "[Add phone number]" in html and "[Add email address]" in html
+    assert "tel:" not in html and "mailto:" not in html  # no click-to-call or email without known details
+    data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S).group(1))
+    assert data["@type"] == "Bakery" and "telephone" not in data and "address" not in data
+    assert '<meta name="viewport"' in html and 'alt="Daily bread"' in html and 'lang="en"' in html
+    assert "Site by PB" in html and "&amp;" in html  # escaped
+
+
+def test_page_uses_known_contacts():
+    html = page(phone="0113 496 0000", email="hello@crumb.example", location="Leeds")
+    assert 'href="tel:01134960000"' in html and 'href="mailto:hello@crumb.example"' in html
+    assert "call-bar" in html
+    data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S).group(1))
+    assert (data["telephone"], data["email"], data["address"]) == ("0113 496 0000", "hello@crumb.example", "Leeds")
+
+
+def test_copy_validation_refuses_invented_facts():
+    assert validate_copy(COPY)["hero_headline"] == "Bread worth getting up for"
+    for bad in ("Award-winning bakery since 1998", "Over 20 years of baking", "Rated 5 stars by locals", "Fully licensed and insured", "Call 0113 496 0000"):
+        with pytest.raises(ValueError, match="facts nobody gave you"):
+            validate_copy({**COPY, "about": bad})
+    with pytest.raises(ValueError, match="8 words"):
+        validate_copy({**COPY, "hero_headline": "one two three four five six seven eight nine"})
+    with pytest.raises(ValueError, match="services"):
+        validate_copy({**COPY, "services": COPY["services"][:2]})
+    assert invented_facts("Fresh bread every morning") == []
+
+
+def test_extract_json():
+    assert extract_json('<think>hmm {"a": 0}</think> Here: ```json\n{"a": 1}\n``` done') == {"a": 1}
+    with pytest.raises(ValueError):
+        extract_json("no json here")
+
+
+def test_site_folders_stay_inside_the_root(tmp_path):
+    assert slugify("Crumb & Co Bakery") == "crumb-and-co-bakery"
+    assert slugify("../../Windows") == "windows"
+    assert slugify("!!!") == "business"
+    assert site_folder(tmp_path, "crumb") == (tmp_path / "crumb").resolve()
+    with pytest.raises(DepartmentError):
+        site_folder(tmp_path, "..")
+
+
+# --- Web Studio → Outreach ------------------------------------------------------------------------
+
+
+def test_build_from_a_name_makes_a_site_and_hands_off_to_outreach(app, company, provider, config):
+    profile_filled(app.state.store)
+    order = company.build("Crumb & Co Bakery")
+    done = run(company, order["id"])
+    assert done["status"] == "done", done["error"]
+
+    folder = config.websites_dir / "crumb-and-co-bakery"
+    for name in ("index.html", "images/hero.jpg", "images/service1.jpg", "images/service3.jpg", "preview.png", "preview-mobile.png", "site.json", "README.txt"):
+        assert (folder / name).is_file(), name
+    with Image.open(folder / "images" / "hero.jpg") as photo:
+        assert photo.width == 1600 and photo.format == "JPEG"
+    assert len(app.state.images.requests) == 4
+    assert app.state.images.requests[0].size == "banner"
+    record = json.loads((folder / "site.json").read_text(encoding="utf-8"))
+    assert record["theme"] == "editorial" and record["category"] == "bakery"
+    assert any("assumed 'bakery'" in note for note in record["assumptions"])
+    assert set(record["missing"]) == {"phone number", "email address", "address or area served"}
+    assert "Today is" in provider.prompts[0] and "Today is" in provider.prompts[1]
+
+    prospect = company.prospects.get(order["prospect_id"], events=True)
+    assert prospect["stage"] == "site_built" and prospect["category"] == "bakery"
+    assert any(e["origin"] == "agent" and "Site built" in e["text"] for e in prospect["events"])
+    site = company.sites.for_prospect(prospect["id"])
+    assert site["status"] == "ready" and site["slug"] == "crumb-and-co-bakery"
+
+    # Handed off to Outreach with a structured payload …
+    child = company.orders.list(department="outreach")[0]
+    assert (child["parent_id"], child["created_by"], child["kind"]) == (order["id"], "agent", "draft_email")
+    assert child["input"]["site_id"] == site["id"] and "phone number" in child["input"]["missing"]
+    # … which drafts the email and waits for the owner.
+    drafted = run(company, child["id"])
+    assert drafted["status"] == "waiting_owner"
+    draft = company.drafts.get(drafted["result"]["draft_id"])
+    assert draft["status"] == "draft" and draft["subject"] == "A website for Crumb & Co Bakery"
+    assert draft["body"].endswith(outreach.OPT_OUT)
+    assert "1 High St, Leeds" in draft["body"] and "PB Automations" in draft["body"]
+    assert list((folder / "outreach").glob("*.md"))
+    # No contact details: Sales is asked to find them, and waits for the owner.
+    sales = company.orders.list(department="sales")[0]
+    assert sales["kind"] == "find_contact" and sales["input"]["sent_back"] is True
+    assert run(company, sales["id"])["status"] == "waiting_owner"
+    company.prospects.update(prospect["id"], {"email": "hello@crumb.example"})
+    company.resolve(sales["id"])
+    assert run(company, sales["id"])["status"] == "done"
+
+    # Every department action is in the audit log.
+    with app.state.store._connect() as conn:
+        tools = [r[0] for r in conn.execute("SELECT tool FROM audit_log")]
+    assert "agora.web_studio.write_site" in tools and "agora.web_studio.update_prospect" in tools
+
+
+def test_auto_handoff_can_be_switched_off(app, company):
+    save_profile(app.state.store, {"auto_handoff": {"web_studio": False}})
+    order = company.build("Crumb & Co Bakery")
+    assert run(company, order["id"])["status"] == "done"
+    assert company.orders.list(department="outreach") == []
+
+
+def test_invalid_copy_is_repaired_once_then_fails_clearly(app, company, provider):
+    provider.bad_first = {"copy"}
+    order = company.build("Crumb & Co Bakery")
+    assert run(company, order["id"])["status"] == "done"
+    assert sum("That answer was not usable" in p for p in provider.prompts) == 1
+
+    provider.copy = {**COPY, "about": "Award-winning since 1998."}
+    other = company.build("Northside HVAC")
+    failed = run(company, other["id"])
+    assert failed["status"] == "failed" and "not usable twice" in failed["error"] and "awards" in failed["error"]
+
+
+def test_an_interrupted_build_resumes_at_its_phase(app, company, provider, config):
+    app.state.images = FakeEngine(fail_at=2)  # photo 3 fails, as if the server stopped there
+    order = company.build("Crumb & Co Bakery")
+    failed = run(company, order["id"])
+    assert failed["status"] == "failed" and "Photo 3" in failed["error"]
+    assert set(failed["result"]["photos"]) == {"hero", "service1"}
+    asked = len(provider.prompts)
+
+    # A restart puts running orders back in the queue; a retry does the same for a failed one.
+    company.orders.set(order["id"], "running")
+    assert company.orders.recover() == 1 and company.orders.get(order["id"])["status"] == "queued"
+    done = run(company, order["id"])
+    assert done["status"] == "done"
+    assert len(provider.prompts) == asked  # understanding and copy were not repeated
+    assert len(app.state.images.requests) == 4  # 2 before, 2 after: finished photos were kept
+    assert done["attempts"] == 2
+
+
+def test_rebuild_keeps_the_previous_version(app, company, config, client):
+    order = company.build("Crumb & Co Bakery")
+    run(company, order["id"])
+    site = company.sites.for_prospect(order["prospect_id"])
+    rebuild = client.post(f"/api/company/sites/{site['id']}/rebuild").json()
+    assert rebuild["department"] == "web_studio" and rebuild["input"] == {"rebuild": True}
+    assert run(company, rebuild["id"])["status"] == "done"
+    folder = config.websites_dir / "crumb-and-co-bakery"
+    versions = list((folder / "versions").iterdir())
+    assert len(versions) == 1 and (versions[0] / "index.html").is_file() and (versions[0] / "images" / "hero.jpg").is_file()
+    assert (folder / "index.html").is_file()
+
+
+def test_outreach_sends_back_when_there_is_no_site(company):
+    prospect = company.prospects.create({"name": "Bright Spark Electrical"})
+    order = company.assign("outreach", "draft_email", prospect_ids=[prospect["id"]])[0]
+    done = run(company, order["id"])
+    assert done["status"] == "done" and done["result"]["sent_back"] == "web_studio"
+    back = company.orders.list(department="web_studio")[0]
+    assert back["input"]["sent_back"] is True and back["parent_id"] == order["id"]
+
+
+def test_outreach_draft_rules(app, company, provider):
+    provider.email = {"subject": EMAIL["subject"], "body": "URGENT — act now, this offer expires today! " + EMAIL["body"]}
+    order = company.build("Crumb & Co Bakery")
+    run(company, order["id"])
+    child = company.orders.list(department="outreach")[0]
+    failed = run(company, child["id"])
+    assert failed["status"] == "failed" and "not usable" in failed["error"]
+
+
+# --- the owner's side of Outreach ------------------------------------------------------------------
+
+
+def built_draft(company, app, fill=True):
+    if fill:
+        profile_filled(app.state.store)
+    order = company.build("Crumb & Co Bakery")
+    run(company, order["id"])
+    child = company.orders.list(department="outreach")[0]
+    drafted = run(company, child["id"])
+    return company.drafts.get(drafted["result"]["draft_id"]), child
+
+
+def test_approve_and_mark_sent(app, company, client):
+    draft, order = built_draft(company, app)
+    assert client.post(f"/api/company/drafts/{draft['id']}/sent").status_code == 409  # approve first
+    edited = client.patch(f"/api/company/drafts/{draft['id']}", json={"subject": "A new website for Crumb & Co"}).json()
+    assert edited["subject"] == "A new website for Crumb & Co"
+    assert client.post(f"/api/company/drafts/{draft['id']}/approve").json()["status"] == "approved"
+    sent = client.post(f"/api/company/drafts/{draft['id']}/sent").json()
+    assert sent["status"] == "sent" and sent["sent_at"]
+
+    prospect = company.prospects.get(draft["prospect_id"], events=True)
+    assert prospect["stage"] == "contacted" and prospect["follow_up_on"]
+    assert any(e["origin"] == "user" and "Outreach email sent" in e["text"] for e in prospect["events"])
+    assert company.orders.get(order["id"])["status"] == "done"
+    follow = [o for o in company.orders.list(department="sales") if o["kind"] == "follow_up"][0]
+    assert follow["not_before"] == prospect["follow_up_on"]
+    assert company.orders.next_queued("sales") is None or company.orders.next_queued("sales")["kind"] != "follow_up"  # not yet due
+
+    # When it is due and they have not replied, Outreach drafts a follow-up.
+    company.orders.set(follow["id"])
+    with app.state.store._connect() as conn:
+        conn.execute("UPDATE work_orders SET not_before = '2000-01-01' WHERE id = ?", (follow["id"],))
+    assert run(company, follow["id"])["status"] == "done"
+    follow_draft_order = [o for o in company.orders.list(department="outreach") if o["kind"] == "draft_follow_up"][0]
+    result = run(company, follow_draft_order["id"])
+    assert result["status"] == "waiting_owner"
+    assert company.drafts.get(result["result"]["draft_id"])["kind"] == "follow_up"
+
+
+def test_placeholders_block_approval(app, company, client):
+    draft, _ = built_draft(company, app, fill=False)
+    response = client.post(f"/api/company/drafts/{draft['id']}/approve")
+    assert response.status_code == 409 and "[Add your postal address]" in response.json()["detail"]
+    body = draft["body"].replace("[Add your name]", "Adrian").replace("[Add your agency name]", "PB").replace("[Add your postal address]", "1 High St")
+    client.patch(f"/api/company/drafts/{draft['id']}", json={"body": body})
+    assert client.post(f"/api/company/drafts/{draft['id']}/approve").status_code == 200
+    # The opt-out line must stay.
+    client.patch(f"/api/company/drafts/{draft['id']}", json={"body": "Hi Crumb & Co"})
+    assert client.post(f"/api/company/drafts/{draft['id']}/approve").status_code == 409
+
+
+def test_discard_ends_it(app, company, client):
+    draft, order = built_draft(company, app)
+    assert client.post(f"/api/company/drafts/{draft['id']}/discard").json()["status"] == "discarded"
+    assert company.orders.get(order["id"])["status"] == "cancelled"
+    assert company.prospects.get(draft["prospect_id"])["stage"] == "site_built"
+
+
+# --- the API and the floor --------------------------------------------------------------------------
+
+
+def test_floor_settings_and_site_files(app, company, client, config):
+    order = client.post("/api/company/build", json={"name": "  Crumb & Co Bakery "}).json()
+    assert order["prospect_name"] == "Crumb & Co Bakery"
+    floor = client.get("/api/company").json()
+    assert [d["key"] for d in floor["departments"]] == ["director", "sales", "web_studio", "outreach"]
+    assert floor["kinds"]["web_studio"]["build_site"]
+    run(company, order["id"])
+    site = client.get("/api/company/sites").json()[0]
+    page = client.get(f"/api/company/sites/{site['id']}/site/index.html")
+    assert page.status_code == 200 and "Crumb &amp; Co Bakery" in page.text and "script-src 'none'" in page.headers["content-security-policy"]
+    assert client.get(f"/api/company/sites/{site['id']}/site/images/hero.jpg").headers["content-type"] == "image/jpeg"
+    for bad in ("../../data/logos.db", "..%2F..%2Fdata%2Flogos.db", "site.json/../../x.html"):
+        assert client.get(f"/api/company/sites/{site['id']}/site/{bad}").status_code == 404
+
+    settings = client.get("/api/company/settings").json()
+    assert settings["websites_dir"] == str(config.websites_dir)
+    saved = client.put("/api/company/settings", json={"postal_address": "1 High St", "auto_handoff": {"outreach": False}}).json()
+    assert saved["postal_address"] == "1 High St" and saved["auto_handoff"]["outreach"] is False
+
+    today = client.get("/api/business/today").json()
+    assert [d["key"] for d in today["company"]["departments"]][2] == "web_studio"
+
+
+def test_retry_cancel_and_resolve(company, client):
+    order = company.build("Crumb & Co Bakery")
+    assert client.post(f"/api/company/orders/{order['id']}/retry").status_code == 409
+    assert client.post(f"/api/company/orders/{order['id']}/cancel").json()["status"] == "cancelled"
+    assert client.post(f"/api/company/orders/{order['id']}/retry").json()["status"] == "queued"
+    assert client.post(f"/api/company/orders/{order['id']}/resolve").status_code == 409
+    assert client.post("/api/company/orders/999/cancel").status_code == 404
+
+
+def test_departments_work_side_by_side(config, provider):
+    """Outreach drafts for the first site while Web Studio builds the second."""
+    app = create_app(config, ProviderRegistry([provider]))
+    app.state.images = FakeEngine(delay=0.15)
+    app.state.company.take_previews = fake_previews
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        for name in ("Crumb & Co Bakery", "Northside HVAC"):
+            assert client.post("/api/company/build", json={"name": name}).status_code == 201
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            drafts = client.get("/api/company/drafts").json()
+            if len(drafts) == 2:
+                break
+            time.sleep(0.1)
+        assert len(drafts) == 2, client.get("/api/company").json()
+        orders = client.get("/api/company/orders").json()
+    builds = sorted((o for o in orders if o["department"] == "web_studio"), key=lambda o: o["id"])
+    first_draft = min(drafts, key=lambda d: d["id"])
+    assert first_draft["created_at"] < builds[1]["finished_at"]  # drafted while the second site was still being built
+    assert {o["status"] for o in builds} == {"done"}
+
+
+# --- chat tools ------------------------------------------------------------------------------------
+
+
+def test_assign_work_and_company_status_tools(app, company):
+    from backend.agora.tools import assign_work, company_status
+
+    company.prospects.create({"name": "Has Site", "website": "https://example.com"})
+    company.prospects.create({"name": "Northside HVAC"})
+    context = ToolContext(sandbox=None, company=company)
+    text = anyio.run(assign_work, {"department": "web_studio", "which": "found_without_website"}, context)
+    assert "Director opened order" in text
+    director = company.orders.list(department="director")[0]
+    assert director["created_by"] == "agent"
+    assert run(company, director["id"])["result"]["created"]
+    builds = company.orders.list(department="web_studio")
+    assert [o["prospect_name"] for o in builds] == ["Northside HVAC"] and builds[0]["parent_id"] == director["id"]
+    assert "Web Studio: 1 queued" in anyio.run(company_status, {}, context)

@@ -58,6 +58,7 @@ class ToolRuntime:
     conversation_id: int | None = None  # the conversation this turn belongs to
     approval_timeout_s: float | None = None  # how long approvals wait (plans run unattended: longer)
     prospects: Any = None  # the prospect and customer tracker (Agora)
+    company: Any = None  # Agora's departments (work orders)
     citations: list[dict[str, Any]] = field(default_factory=list)  # passages cited this turn
     sandbox: FileSandbox = field(init=False)
 
@@ -78,6 +79,8 @@ class ToolRuntime:
         found = set(self.knowledge.available()) if self.knowledge is not None else set()
         if self.prospects is not None and self.prospects.count():
             found.add("prospects")
+        if self.company is not None:
+            found.add("company")
         return frozenset(found)
 
     def find(self, name: str) -> Tool | None:
@@ -314,7 +317,7 @@ async def run_turn(
                             started = time.monotonic()
                             try:
                                 with anyio.fail_after(tool.timeout_s):
-                                    output = await tool.run(call.arguments, ToolContext(runtime.sandbox, runtime.workspace, runtime.library, runtime.images, runtime.knowledge, runtime.citations, runtime.plans, runtime.conversation_id, runtime.prospects))  # type: ignore[union-attr]
+                                    output = await tool.run(call.arguments, ToolContext(runtime.sandbox, runtime.workspace, runtime.library, runtime.images, runtime.knowledge, runtime.citations, runtime.plans, runtime.conversation_id, runtime.prospects, runtime.company))  # type: ignore[union-attr]
                                     if isinstance(output, ToolResult):
                                         result, produced = _clip(output.text), output.attachments
                                     else:

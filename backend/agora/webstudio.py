@@ -1,0 +1,468 @@
+"""Web Studio: business name in → finished one-page website out.
+
+Phases (each is stored in the order's result as it finishes, so a restart resumes at the next):
+
+    understand → brief → copy → photos (one at a time) → build → preview → finish
+
+The owner gives only the business name. The design brief is automatic: the design lectures in
+the Library are searched for principles and patterns, and the trade picks a theme encoded from
+the reference screenshots (backend/agora/sitebuilder.py). The copy never invents facts; unknown
+contact details become visible placeholders and are listed in the handoff as missing.
+
+Files are written only inside the websites folder (LOGOS_SITES_DIR), one subfolder per business.
+Rebuilding keeps the previous version in ``versions/<timestamp>/``.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import shutil
+import subprocess
+import tempfile
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import anyio
+
+from backend.agora.company import Company, DepartmentError, Outcome, today_line
+from backend.agora.sitebuilder import THEMES, choose_theme, render_site
+
+log = logging.getLogger("logos.agora.web_studio")
+
+PHOTO_SLOTS = ("hero", "service1", "service2", "service3")
+PHOTO_MAX_WIDTH = 1600
+SITE_FILES = ("index.html", "images", "preview.png", "preview-mobile.png", "site.json", "README.txt")
+EDGE_CANDIDATES = (
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+)
+DESIGN_QUERIES = (
+    "design principles hierarchy contrast alignment proximity repetition",
+    "design patterns navigation call to action layout",
+)
+
+# Claims the copy must not make up (we know only the name, and maybe a town and contacts).
+_INVENTED = [
+    (re.compile(r"\b(since|est\.?|established|founded)\s+(in\s+)?(19|20)\d{2}\b", re.I), "a founding year"),
+    (re.compile(r"\b\d+\+?\s+years?\b", re.I), "years in business"),
+    (re.compile(r"\b(award|awards|award-winning|winner of)\b", re.I), "awards"),
+    (re.compile(r"\b(testimonial|review|rated|stars?|★)\b", re.I), "reviews or ratings"),
+    (re.compile(r"[$£€]\s?\d|\b\d+(\.\d\d)?\s?(dollars|pounds|euros)\b", re.I), "prices"),
+    (re.compile(r"\b(licen[cs]ed|certified|accredited|insured|registered|qualified)\b", re.I), "licences or certifications"),
+    (re.compile(r"\+?\d[\d\s().-]{7,}\d"), "a phone number"),
+    (re.compile(r"\b(guarantee|guaranteed|24/7|same[- ]day|free (quote|estimate|delivery|consultation)s?)\b", re.I), "promises about service terms"),
+    (re.compile(r"(#1\b|\bnumber one\b|\bbest in (town|the area|the city|the region)\b|\b(market|industry)[- ]leading\b)", re.I), "rankings"),
+]
+
+
+# --- validation of the model's answers ------------------------------------------------------------
+
+
+def _text(value: Any, field: str, limit: int, *, required: bool = True) -> str:
+    text = " ".join(str(value or "").split())
+    if required and not text:
+        raise ValueError(f"'{field}' is missing")
+    return text[:limit]
+
+
+def validate_understanding(data: dict[str, Any]) -> dict[str, Any]:
+    category = _text(data.get("category"), "category", 80).lower()
+    return {
+        "category": category,
+        "certain": bool(data.get("certain")),
+        "reason": _text(data.get("reason"), "reason", 300, required=False),
+    }
+
+
+def invented_facts(text: str) -> list[str]:
+    return [label for pattern, label in _INVENTED if pattern.search(text)]
+
+
+def validate_copy(data: dict[str, Any]) -> dict[str, Any]:
+    content: dict[str, Any] = {
+        "business_name": _text(data.get("business_name"), "business_name", 120),
+        "tagline": _text(data.get("tagline"), "tagline", 120),
+        "hero_headline": _text(data.get("hero_headline"), "hero_headline", 90),
+        "hero_subheadline": _text(data.get("hero_subheadline"), "hero_subheadline", 240),
+        "about": _text(data.get("about"), "about", 900),
+        "area_served": _text(data.get("area_served"), "area_served", 120, required=False),
+        "cta_primary": _text(data.get("cta_primary"), "cta_primary", 30),
+        "cta_secondary": _text(data.get("cta_secondary"), "cta_secondary", 30),
+        "seo_title": _text(data.get("seo_title"), "seo_title", 70),
+        "seo_description": _text(data.get("seo_description"), "seo_description", 170),
+    }
+    if len(content["hero_headline"].split()) > 8:
+        raise ValueError("hero_headline must be at most 8 words")
+    services = data.get("services")
+    if not isinstance(services, list) or not 3 <= len(services) <= 4:
+        raise ValueError("services must be a list of 3 or 4 items")
+    content["services"] = [
+        {"title": _text(s.get("title"), "services.title", 60), "description": _text(s.get("description"), "services.description", 320)}
+        for s in services
+        if isinstance(s, dict)
+    ]
+    if len(content["services"]) != len(services):
+        raise ValueError("each service needs a title and a description")
+    reasons = data.get("reasons")
+    if not isinstance(reasons, list) or len(reasons) != 3:
+        raise ValueError("reasons must be a list of exactly 3 items")
+    content["reasons"] = []
+    for r in reasons:
+        if isinstance(r, str):
+            r = {"title": r.split(".")[0][:60], "text": r}
+        if not isinstance(r, dict):
+            raise ValueError("each reason needs a title and a text")
+        content["reasons"].append({"title": _text(r.get("title"), "reasons.title", 60), "text": _text(r.get("text"), "reasons.text", 240)})
+    faqs = data.get("faqs")
+    if not isinstance(faqs, list) or len(faqs) != 3:
+        raise ValueError("faqs must be a list of exactly 3 items")
+    content["faqs"] = [
+        {"question": _text(f.get("question"), "faqs.question", 140), "answer": _text(f.get("answer"), "faqs.answer", 400)}
+        for f in faqs
+        if isinstance(f, dict)
+    ]
+    if len(content["faqs"]) != 3:
+        raise ValueError("each FAQ needs a question and an answer")
+    prompts = data.get("image_prompts")
+    if not isinstance(prompts, list) or len(prompts) != 4 or not all(isinstance(p, str) and p.strip() for p in prompts):
+        raise ValueError("image_prompts must be a list of exactly 4 non-empty strings (hero, then one per service)")
+    content["image_prompts"] = [" ".join(p.split())[:600] for p in prompts]
+
+    words = json.dumps({k: v for k, v in content.items() if k != "image_prompts"}, ensure_ascii=False)
+    found = invented_facts(words)
+    if found:
+        raise ValueError(
+            "the copy states facts nobody gave you (" + ", ".join(found) + "). Remove them: no years, awards, reviews, "
+            "prices, licences or certifications, phone numbers, guarantees or rankings"
+        )
+    return content
+
+
+# --- prompts ---------------------------------------------------------------------------------------
+
+
+def understanding_prompt(prospect: dict[str, Any]) -> str:
+    return "\n".join(
+        [
+            today_line(),
+            "You work in Web Studio, the website department of a small web-design agency.",
+            f"Business name: {prospect['name']}",
+            f"Location: {prospect['location'] or 'unknown'}",
+            "What kind of business is this most likely to be? Pick the single likeliest trade from the name.",
+            'Reply with JSON only: {"category": "<trade in 1-3 words, e.g. bakery, HVAC contractor, electrician>", '
+            '"certain": <true if the name makes it clear, false if you are guessing>, "reason": "<one short sentence>"}',
+        ]
+    )
+
+
+def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, design_notes: list[str], revision: str = "") -> str:
+    known = [f"Name: {prospect['name']}", f"Trade: {category}"]
+    known.append(f"Location: {prospect['location']}" if prospect["location"] else "Location: unknown")
+    lines = [
+        today_line(),
+        "You write the copy for a one-page website that Web Studio (a small web-design agency) is building for a local business.",
+        "",
+        "What we know about the business (nothing else is known):",
+        *known,
+        "",
+        f"Design direction: {theme_label}. Short, scannable copy; a clear visual hierarchy from headline to call to action.",
+    ]
+    if design_notes:
+        lines += ["Notes from our design lectures to apply:", *[f"- {n}" for n in design_notes], ""]
+    if revision:
+        lines += [f"This is a revision. Fix this: {revision}", ""]
+    lines += [
+        "Rules:",
+        "- Write warmly and concretely for this trade; plain English, no hype.",
+        "- NEVER invent facts: no founding year or years in business, no awards, reviews, ratings or testimonials, no prices,",
+        "  no licences/certifications/insurance claims, no phone numbers, no guarantees, no '24/7' or 'same-day', no rankings.",
+        "- Describe services this trade typically offers, without promising specifics.",
+        "- If the location is unknown, area_served is an empty string and you do not name a town anywhere.",
+        "- FAQs: general questions customers ask this trade; answers stay general and invite them to get in touch.",
+        "- image_prompts: 4 photographic prompts (hero first, then one per service in order). Realistic photos of the work or",
+        "  the place, natural light, no people's faces in close-up, and NO text, signs, letters or logos in the image.",
+        "",
+        "Reply with JSON only, exactly these keys:",
+        '{"business_name": "", "tagline": "<max 8 words>", "hero_headline": "<max 8 words>", "hero_subheadline": "<1 sentence>",',
+        ' "services": [{"title": "", "description": "<2 sentences>"}, ... 3 or 4 items],',
+        ' "reasons": [{"title": "", "text": "<1 sentence>"}, ... exactly 3],',
+        ' "about": "<one paragraph, 3-4 sentences, no invented facts>", "area_served": "",',
+        ' "faqs": [{"question": "", "answer": ""}, ... exactly 3],',
+        ' "cta_primary": "<2-4 words>", "cta_secondary": "<2-4 words>",',
+        ' "seo_title": "<max 60 characters>", "seo_description": "<max 155 characters>",',
+        ' "image_prompts": ["hero", "service 1", "service 2", "service 3"]}',
+    ]
+    return "\n".join(lines)
+
+
+# --- files -----------------------------------------------------------------------------------------
+
+
+def slugify(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower().replace("&", " and ")).strip("-")
+    return slug[:60].strip("-") or "business"
+
+
+def site_folder(root: Path, slug: str) -> Path:
+    """The business's folder, refusing anything that would land outside the websites folder."""
+    root = root.resolve()
+    folder = (root / slug).resolve()
+    if folder.parent != root or not re.fullmatch(r"[a-z0-9-]+", slug):
+        raise DepartmentError(f"Refusing to write outside the websites folder: {slug}")
+    return folder
+
+
+def archive_previous(folder: Path) -> Path | None:
+    """Move the current version into versions/<timestamp>/ before rebuilding."""
+    present = [folder / name for name in SITE_FILES if (folder / name).exists()]
+    if not present:
+        return None
+    target = folder / "versions" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    target.mkdir(parents=True, exist_ok=True)
+    for path in present:
+        shutil.move(str(path), str(target / path.name))
+    return target
+
+
+def save_photo(image: Any, path: Path) -> None:
+    image = image.convert("RGB")
+    if image.width > PHOTO_MAX_WIDTH:
+        image = image.resize((PHOTO_MAX_WIDTH, round(image.height * PHOTO_MAX_WIDTH / image.width)))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(path, "JPEG", quality=84, optimize=True, progressive=True)
+
+
+def find_edge(configured: str | None) -> str | None:
+    for candidate in ([configured] if configured else []) + list(EDGE_CANDIDATES):
+        if candidate and Path(candidate).is_file():
+            return candidate
+    return None
+
+
+def _screenshot(edge: str, page: Path, target: Path, width: int, height: int) -> bool:
+    with tempfile.TemporaryDirectory(prefix="logos-edge-") as profile:
+        # A separate profile: otherwise Edge hands the job to a running Edge window.
+        command = [
+            edge, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
+            "--disable-extensions", "--mute-audio", f"--user-data-dir={profile}", f"--window-size={width},{height}",
+            f"--screenshot={target}", page.as_uri(),
+        ]
+        try:
+            subprocess.run(command, capture_output=True, timeout=90, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            log.info("Preview screenshot failed: %s", exc)
+            return False
+    return target.is_file() and target.stat().st_size > 0
+
+
+async def take_previews(edge_path: str | None, folder: Path) -> dict[str, str | None]:
+    edge = find_edge(edge_path)
+    if edge is None:
+        return {"desktop": None, "mobile": None, "note": "Microsoft Edge was not found, so no preview images were made."}
+    page = folder / "index.html"
+    desktop = await anyio.to_thread.run_sync(_screenshot, edge, page, folder / "preview.png", 1440, 2200)
+    mobile = await anyio.to_thread.run_sync(_screenshot, edge, page, folder / "preview-mobile.png", 390, 1800)
+    return {"desktop": "preview.png" if desktop else None, "mobile": "preview-mobile.png" if mobile else None}
+
+
+README = """{name} — website made by Web Studio (The Logos) on {date}
+
+Open index.html in any browser to see the site. Everything it needs is in this folder:
+index.html (the page, with its styles inside), images/ (the photos) and nothing else.
+
+To publish it, upload this folder's index.html and images/ to any static web host (for example
+Netlify Drop, Cloudflare Pages, GitHub Pages, or your own hosting) — no server code is needed.
+
+Before publishing, fill in what is still missing (look for the yellow placeholders on the page):
+{missing}
+
+site.json records the copy, theme, model, image prompts and the assumptions that were made.
+Earlier versions are kept in versions/.
+"""
+
+
+# --- the department --------------------------------------------------------------------------------
+
+
+async def design_notes(company: Company) -> tuple[list[str], list[str]]:
+    """Principles and patterns from the design lectures in the Library (found automatically)."""
+    knowledge = getattr(company.app.state, "knowledge", None)
+    if knowledge is None or "knowledge" not in knowledge.available():
+        return [], []
+    notes, sources = [], []
+    for query in DESIGN_QUERIES:
+        try:
+            found = await knowledge.search(query, k=4)
+        except Exception as exc:  # design notes help; they are not required
+            log.info("Design search failed: %s", exc)
+            continue
+        for passage in found:
+            if passage["kind"] != "library" or "design" not in (passage["title"] or "").lower():
+                continue
+            if passage["where"] in sources or len(notes) >= 4:
+                continue
+            text = " ".join(passage["text"].split())[:360]
+            notes.append(text)
+            sources.append(passage["where"])
+    return notes, sources
+
+
+async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
+    prospect = company.prospects.get(order["prospect_id"]) if order["prospect_id"] else None
+    if prospect is None:
+        raise DepartmentError("This order has no business to build a site for")
+    done = order["result"]
+    name = prospect["name"]
+    revision = str(order["input"].get("reason") or "") if order["kind"] == "revise_site" else ""
+
+    # 1. Understand the business.
+    if "understand" not in done:
+        company.progress(order, f"Understanding {name}")
+        notes: list[str] = []
+        category, certain = prospect["category"], True
+        if not category:
+            understood, _ = await company.ask_json(order, understanding_prompt(prospect), validate_understanding)
+            category, certain = understood["category"], understood["certain"]
+            notes.append(
+                f"The trade was not given; assumed '{category}' from the name"
+                + ("" if certain else " (a guess — correct the category in Prospects and rebuild)")
+                + (f": {understood['reason']}" if understood["reason"] else ".")
+            )
+            company.prospects.update(prospect["id"], {"category": category}, origin="agent", note=f"Web Studio assumed the trade: {category}")
+        company.progress(order, f"Understood {name}: {category}", understand={"category": category, "certain": certain, "notes": notes})
+    understand = order["result"]["understand"]
+    category = understand["category"]
+
+    # 2. Design brief (automatic).
+    if "brief" not in order["result"]:
+        company.progress(order, "Design brief")
+        theme, accent, schema = choose_theme(category, name)
+        notes, sources = await design_notes(company)
+        company.progress(order, "Design brief ready", brief={"theme": theme, "accent": accent, "schema": schema, "design_notes": notes, "sources": sources})
+    brief = order["result"]["brief"]
+    theme = THEMES[brief["theme"]]
+
+    # 3. Copy.
+    if "copy" not in order["result"]:
+        company.progress(order, "Writing the copy")
+        content, model = await company.ask_json(order, copy_prompt(prospect, category, theme.label, brief["design_notes"], revision), validate_copy)
+        company.progress(order, "Copy written", copy=content, model=model)
+    content = order["result"]["copy"]
+
+    # Where the files go (decided once; a rebuild archives the previous version first).
+    if "folder" not in order["result"]:
+        existing = company.sites.for_prospect(prospect["id"])
+        slug = existing["slug"] if existing else slugify(name)
+        n = 2
+        while company.sites.slug_taken(slug, prospect["id"]):
+            slug = f"{slugify(name)}-{n}"
+            n += 1
+        folder = site_folder(company.sites_root, slug)
+        folder.mkdir(parents=True, exist_ok=True)
+        archived = archive_previous(folder)
+        company.sites.save(prospect["id"], slug=slug, folder=str(folder), status="building", theme=brief["theme"], model=order["result"].get("model"), content=content)
+        company.progress(order, "Folder ready", folder=str(folder), slug=slug, archived=str(archived) if archived else None)
+    folder = site_folder(company.sites_root, order["result"]["slug"])
+
+    # 4. Photos, one at a time (each one is kept as soon as it is saved).
+    engine = company.app.state.images
+    photos: dict[str, str] = dict(order["result"].get("photos") or {})
+    if engine is not None and getattr(engine, "installed", False):
+        from backend.poiesis.engine import ImageRequest
+
+        for i, slot in enumerate(PHOTO_SLOTS):
+            if slot in photos and (folder / photos[slot]).is_file():
+                continue
+            company.progress(order, f"Photos {i + 1} of {len(PHOTO_SLOTS)}")
+            prompt = content["image_prompts"][i] + ", professional photograph, natural light, high detail, no text"
+            try:
+                generated = await engine.generate(ImageRequest(prompt=prompt, size="banner" if slot == "hero" else "landscape", quality="standard"))
+            except Exception as exc:
+                raise DepartmentError(f"Photo {i + 1} could not be made: {exc}") from None
+            relative = f"images/{slot}.jpg"
+            await anyio.to_thread.run_sync(save_photo, generated.image, folder / relative)
+            photos[slot] = relative
+            company.progress(order, f"Photos {i + 1} of {len(PHOTO_SLOTS)} done", photos=photos)
+        photo_note = None
+    else:
+        photo_note = "No image model is installed, so the site has no photos yet."
+
+    # 5. Build.
+    missing = []
+    if not prospect["phone"]:
+        missing.append("phone number")
+    if not prospect["email"]:
+        missing.append("email address")
+    if not prospect["location"]:
+        missing.append("address or area served")
+    if photo_note:
+        missing.append("photos")
+    if "built" not in order["result"]:
+        company.progress(order, "Building the page")
+        profile = company.profile()
+        credit = f"Site by {profile['agency_name']}" if profile["agency_name"] else ""
+        facts = {"name": name, "location": prospect["location"], "phone": prospect["phone"], "email": prospect["email"]}
+        page = render_site(content, facts, theme_key=brief["theme"], accent=brief["accent"], schema_type=brief["schema"], images=photos, credit=credit)
+        (folder / "index.html").write_text(page, encoding="utf-8")
+        company.audit(order, "write_site", {"folder": str(folder), "file": "index.html"}, result=f"{len(page):,} characters")
+        company.progress(order, "Page built", built=True)
+
+    # 6. Preview.
+    if "previews" not in order["result"]:
+        company.progress(order, "Taking preview screenshots")
+        previews = await company.take_previews(folder)
+        company.progress(order, "Previews taken", previews=previews)
+    previews = order["result"]["previews"]
+
+    # 7. Save the record of what was made.
+    notes = list(understand["notes"]) + ([photo_note] if photo_note else []) + ([previews["note"]] if previews.get("note") else [])
+    if revision:
+        notes.append(f"Revised: {revision}")
+    record = {
+        "business": name,
+        "category": category,
+        "theme": brief["theme"],
+        "accent": brief["accent"],
+        "model": order["result"].get("model"),
+        "content": content,
+        "image_prompts": content["image_prompts"],
+        "photos": photos,
+        "assumptions": notes,
+        "missing": missing,
+        "design_sources": brief["sources"],
+        "created": datetime.now().astimezone().isoformat(timespec="seconds"),
+    }
+    (folder / "site.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+    (folder / "README.txt").write_text(
+        README.format(name=name, date=datetime.now().date().isoformat(), missing="\n".join(f"- {m}" for m in missing) or "- nothing"),
+        encoding="utf-8",
+    )
+    site = company.sites.save(
+        prospect["id"],
+        slug=order["result"]["slug"],
+        folder=str(folder),
+        status="ready",
+        theme=brief["theme"],
+        model=order["result"].get("model"),
+        content={**content, "notes": notes, "missing": missing, "photos": photos, "previews": previews, "category": category},
+    )
+
+    # 8. Finish: the prospect moves to "Site built" (only forward), then Outreach takes over.
+    if prospect["stage"] == "found":
+        company.prospects.update(
+            prospect["id"], {"stage": "site_built", "next_action": "Review the site and the outreach draft"}, origin="agent", note=f"Web Studio built the site: {folder}"
+        )
+        company.audit(order, "update_prospect", {"prospect": prospect["id"], "stage": "site_built"}, risk="write", result="Site built")
+    handoff = {
+        "site_id": site["id"],
+        "folder": str(folder),
+        "preview": str(folder / previews["desktop"]) if previews.get("desktop") else None,
+        "headline": content["hero_headline"],
+        "services": [s["title"] for s in content["services"]],
+        "missing": missing,
+    }
+    company.handoff(order, "outreach", "draft_email", handoff)
+    return Outcome("done", f"Site ready: {folder.name}", site_id=site["id"], handoff=handoff)

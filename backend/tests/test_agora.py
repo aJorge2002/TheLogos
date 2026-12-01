@@ -120,9 +120,9 @@ def test_daily_briefing_runs_and_shows_in_today(client, provider):
     plan = client.post("/api/business/briefing").json()
     assert (plan["title"], plan["status"], plan["schedule_text"], plan["kind"]) == ("Daily briefing", "proposed", "Weekdays at 08:00", "briefing")
     assert client.post("/api/business/briefing").json()["id"] == plan["id"]  # only one
-    assert [s["title"] for s in plan["steps"]] == ["Follow-ups due", "Open tasks in my notes", "Write the briefing"]
+    assert [s["title"] for s in plan["steps"]] == ["Follow-ups due", "Open tasks in my notes", "Department status", "Write the briefing"]
 
-    provider.script = [{"chunks": ["No follow-ups due."]}, {"chunks": ["Nothing in the notes."]}, {"chunks": ["# A quiet day\n\n## Top 3\n- Rest"]}]
+    provider.script = [{"chunks": ["No follow-ups due."]}, {"chunks": ["Nothing in the notes."]}, {"chunks": ["All quiet."]}, {"chunks": ["# A quiet day\n\n## Top 3\n- Rest"]}]
     client.post(f"/api/plans/{plan['id']}/approve")
     client.post(f"/api/plans/{plan['id']}/run")
     deadline = time.monotonic() + 10

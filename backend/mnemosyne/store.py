@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 DEFAULT_TITLE = "New conversation"
 MAX_TITLE_LENGTH = 200
 
@@ -283,6 +283,62 @@ PRAGMA user_version = 7;
 COMMIT;
 """
 
+# V8: Agora as a company — departments work through work orders and hand them to each other;
+# Web Studio's sites and Outreach's email drafts.
+_MIGRATE_V8 = """
+BEGIN;
+CREATE TABLE work_orders (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    department   TEXT NOT NULL CHECK (department IN ('director', 'sales', 'web_studio', 'outreach')),
+    kind         TEXT NOT NULL,
+    prospect_id  INTEGER REFERENCES prospects(id) ON DELETE CASCADE,
+    input        TEXT NOT NULL DEFAULT '{}',   -- JSON (the handoff payload)
+    status       TEXT NOT NULL DEFAULT 'queued'
+                 CHECK (status IN ('queued', 'running', 'waiting_owner', 'done', 'failed', 'cancelled')),
+    progress     TEXT NOT NULL DEFAULT '',
+    result       TEXT NOT NULL DEFAULT '{}',   -- JSON (finished phases are kept here: resumable)
+    error        TEXT,
+    parent_id    INTEGER REFERENCES work_orders(id) ON DELETE SET NULL,
+    created_by   TEXT NOT NULL DEFAULT 'owner' CHECK (created_by IN ('owner', 'agent')),
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    not_before   TEXT,                          -- YYYY-MM-DD: not started before this day (follow-ups)
+    conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+    created_at   TEXT NOT NULL,
+    started_at   TEXT,
+    finished_at  TEXT
+);
+CREATE INDEX idx_work_orders_queue ON work_orders(department, status, id);
+CREATE INDEX idx_work_orders_prospect ON work_orders(prospect_id);
+CREATE TABLE sites (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    prospect_id  INTEGER NOT NULL UNIQUE REFERENCES prospects(id) ON DELETE CASCADE,
+    slug         TEXT NOT NULL UNIQUE,
+    folder       TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'building' CHECK (status IN ('building', 'ready', 'failed')),
+    theme        TEXT,
+    model        TEXT,
+    content      TEXT NOT NULL DEFAULT '{}',   -- JSON
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+CREATE TABLE outreach_drafts (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    prospect_id  INTEGER NOT NULL REFERENCES prospects(id) ON DELETE CASCADE,
+    site_id      INTEGER REFERENCES sites(id) ON DELETE SET NULL,
+    order_id     INTEGER REFERENCES work_orders(id) ON DELETE SET NULL,
+    kind         TEXT NOT NULL DEFAULT 'first' CHECK (kind IN ('first', 'follow_up')),
+    subject      TEXT NOT NULL,
+    body         TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'sent', 'discarded')),
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    sent_at      TEXT
+);
+CREATE INDEX idx_outreach_status ON outreach_drafts(status, id);
+PRAGMA user_version = 8;
+COMMIT;
+"""
+
 _JSON_MESSAGE_FIELDS = ("tool_calls", "attachments", "citations")
 
 
@@ -370,6 +426,11 @@ class Mnemosyne:
                 if not fresh:
                     self._backup(conn, version)
                 conn.executescript(_MIGRATE_V7)
+                version = 7
+            if version < 8:
+                if not fresh:
+                    self._backup(conn, version)
+                conn.executescript(_MIGRATE_V8)
         finally:
             conn.close()
 

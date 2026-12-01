@@ -140,7 +140,7 @@ def test_v2_database_is_migrated_with_a_backup(tmp_path):
     conv = store.create_conversation("Kept")
     # Rewind to v2 to simulate an existing installation.
     conn = sqlite3.connect(path)
-    for table in ("prospect_events", "prospects", "plan_steps", "plans", "knowledge_fts", "knowledge_chunks", "knowledge_sources", "memories"):  # v5-6
+    for table in ("outreach_drafts", "sites", "work_orders", "prospect_events", "prospects", "plan_steps", "plans", "knowledge_fts", "knowledge_chunks", "knowledge_sources", "memories"):  # v5-6
         conn.execute(f"DROP TABLE {table}")
     conn.execute("ALTER TABLE messages DROP COLUMN citations")  # added in v5
     conn.execute("DROP TABLE library_items")

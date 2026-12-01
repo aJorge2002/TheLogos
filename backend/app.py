@@ -14,7 +14,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend import __version__
 from backend.agora import Prospects
-from backend.api import brand, business, chat, conversations, incognito, knowledge, library, phone, plans, praxis, system
+from backend.agora.company import Company
+from backend.api import brand, business, chat, company, conversations, incognito, knowledge, library, phone, plans, praxis, system
 from backend.config import AppConfig
 from backend.errors import install_error_handlers
 from backend.incognito import IncognitoSessions
@@ -68,7 +69,9 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         syncing = asyncio.create_task(app.state.knowledge.run_forever(config.knowledge_sync_s))
         planning = asyncio.create_task(app.state.plan_runner.run_forever())
+        working = asyncio.create_task(app.state.company.run_forever())  # Agora's departments
         yield
+        working.cancel()
         planning.cancel()
         syncing.cancel()
         app.state.incognito.end_all()  # incognito chats never outlive the server
@@ -90,6 +93,7 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.state.prospects = Prospects(store)  # Agora: prospects and customers
     app.state.plans = Plans(store)  # multi-step work the user approved (backend/praxis/planner.py)
     app.state.plan_runner = PlanRunner(app)
+    app.state.company = Company(app)  # Agora's departments and their work orders
     app.state.incognito = IncognitoSessions(config.data_dir / "incognito", store)  # chats that keep nothing
     app.state.images = ImageEngine(
         config.data_dir / "models", config.image_model, config.image_device, edit_model=config.image_edit_model
@@ -119,6 +123,7 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.include_router(knowledge.router)
     app.include_router(plans.router)
     app.include_router(business.router)
+    app.include_router(company.router)
     app.include_router(brand.router)
     app.include_router(phone.router)
 

@@ -151,7 +151,7 @@ def test_file_tools_carry_untrusted_output_and_need_folders():
     assert not TOOLS["current_time"].needs_roots
     assert {t.name for t in TOOLS.values() if t.risk == "read"} == {
         "current_time", "list_directory", "read_file", "library_catalog", "search_knowledge", "list_notes", "read_note",
-        "find_prospects",
+        "find_prospects", "company_status",
     }
 
 

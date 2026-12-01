@@ -30,10 +30,18 @@ BRIEFING_STEPS = [
         ),
     },
     {
+        "title": "Department status",
+        "instruction": (
+            "Use company_status to see what each department (Director, Sales, Web Studio, Outreach) is doing: work "
+            "queued, in progress, waiting for the user, failed or stuck, and outreach drafts waiting for review. List "
+            "what needs the user's attention. If nothing does, say so."
+        ),
+    },
+    {
         "title": "Write the briefing",
         "instruction": (
             "Write today's briefing for the user from the results above, in Markdown: a one-line headline, '## Top 3', "
-            "'## Follow-ups', '## Suggested next actions' (at most 5, concrete). Under 250 words. Use only facts from "
+            "'## Follow-ups', '## Departments', '## Suggested next actions' (at most 5, concrete). Under 250 words. Use only facts from "
             "the results above; do not invent any."
         ),
     },
@@ -100,6 +108,51 @@ async def update_prospect(arguments: dict[str, Any], context: ToolContext) -> st
     return f"Updated {_line(prospect)}"
 
 
+def _company(context: ToolContext) -> Any:
+    if context.company is None:
+        raise ToolError("The departments are not available")
+    return context.company
+
+
+async def assign_work(arguments: dict[str, Any], context: ToolContext) -> str:
+    from backend.agora.orders import DEPARTMENT_LABELS, KINDS, OrderError
+
+    company = _company(context)
+    department = arguments["department"]
+    if department not in KINDS or department == "director":
+        raise ToolError("department must be one of: sales, web_studio, outreach")
+    kind = arguments.get("kind") or next(iter(KINDS[department]))
+    if kind not in KINDS[department]:
+        raise ToolError(f"{DEPARTMENT_LABELS[department]} does: {', '.join(KINDS[department])}")
+    ids = arguments.get("prospect_ids") or []
+    names = [str(n) for n in arguments.get("business_names") or [] if str(n).strip()]
+    which = arguments.get("which")
+    if not ids and not names and which != "found_without_website":
+        raise ToolError("Say which businesses: prospect_ids, business_names, or which='found_without_website'")
+    if not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        raise ToolError("prospect_ids must be whole numbers (from find_prospects)")
+    try:
+        order = company.orders.create(
+            "director",
+            "assign",
+            input={"department": department, "kind": kind, "prospect_ids": ids, "business_names": names[:50], "which": which},
+            created_by="agent",
+        )
+    except OrderError as exc:
+        raise ToolError(str(exc)) from None
+    company.wake("director")
+    return (
+        f"The Director opened order #{order['id']}: {KINDS[department][kind].lower()} by {DEPARTMENT_LABELS[department]} "
+        f"for {', '.join(names) or (str(len(ids)) + ' prospect(s)' if ids else 'every found prospect without a website')}. "
+        "The departments work on it in the background and hand off to each other; the user follows it under Business → Floor, "
+        "and anything to send waits for their approval in Outreach."
+    )
+
+
+async def company_status(arguments: dict[str, Any], context: ToolContext) -> str:
+    return _company(context).summary() or "No work orders yet."
+
+
 _FIELDS = {
     "category": {"type": "string", "description": "e.g. bakery, plumber"},
     "location": {"type": "string", "description": "Address or town"},
@@ -114,6 +167,37 @@ _FIELDS = {
 
 def business_tools() -> list[Tool]:
     return [
+        Tool(
+            name="assign_work",
+            description=(
+                "Give work to the agency's departments, which then do it in the background and hand it on: web_studio "
+                "builds a business a website (then outreach drafts the email); outreach drafts an outreach email; sales "
+                "qualifies a business. Nothing is sent: drafts wait for the user. Name the businesses, give prospect ids, "
+                "or use which='found_without_website'."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "department": {"type": "string", "enum": ["web_studio", "outreach", "sales"]},
+                    "kind": {"type": "string", "enum": ["build_site", "revise_site", "draft_email", "qualify"], "description": "Optional; the department's main job by default"},
+                    "business_names": {"type": "array", "items": {"type": "string"}, "description": "Business names (new ones are added as prospects)"},
+                    "prospect_ids": {"type": "array", "items": {"type": "integer"}, "description": "Prospect numbers from find_prospects"},
+                    "which": {"type": "string", "enum": ["found_without_website"], "description": "Every prospect at stage 'found' with no website"},
+                },
+                "required": ["department"],
+            },
+            risk="create",  # it only queues work; anything sent or published waits for the user
+            run=assign_work,
+            needs="company",
+        ),
+        Tool(
+            name="company_status",
+            description="What the agency's departments (Director, Sales, Web Studio, Outreach) are working on, what waits for the user, and what failed.",
+            parameters={"type": "object", "properties": {}},
+            risk="read",
+            run=company_status,
+            needs="company",
+        ),
         Tool(
             name="find_prospects",
             description=(

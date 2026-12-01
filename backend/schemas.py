@@ -255,3 +255,35 @@ class ProspectPatch(BaseModel):
     follow_up_on: str | None = Field(None, max_length=10)  # YYYY-MM-DD, or "" to clear
     notes: str | None = Field(None, max_length=5000)
     note: str | None = Field(None, max_length=2000)  # adds a note to the activity log
+
+
+# --- Agora: departments ---------------------------------------------------------------------------
+
+Department = Literal["director", "sales", "web_studio", "outreach"]
+
+
+class BuildIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+
+
+class AssignIn(BaseModel):
+    department: Department
+    kind: str = Field(..., min_length=1, max_length=40)
+    prospect_ids: list[int] = Field(default_factory=list, max_length=500)
+    business_names: list[str] = Field(default_factory=list, max_length=50)
+
+
+class DraftPatch(BaseModel):
+    subject: str | None = Field(None, max_length=120)
+    body: str | None = Field(None, max_length=10000)
+
+
+class AgencyProfileIn(BaseModel):
+    owner_name: str | None = Field(None, max_length=120)
+    agency_name: str | None = Field(None, max_length=120)
+    reply_email: str | None = Field(None, max_length=200)
+    postal_address: str | None = Field(None, max_length=300)
+    offer: str | None = Field(None, max_length=600)
+    follow_up_days: int | None = Field(None, ge=1, le=90)
+    auto_handoff: dict[Department, bool] | None = None
+    models: dict[Department, str | None] | None = None

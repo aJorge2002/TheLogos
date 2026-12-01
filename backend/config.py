@@ -35,6 +35,10 @@ class AppConfig:
     # Phone access (off by default): listen on the home network, behind a passcode. backend/phone.py
     phone_access: bool = False
     phone_passcode: str | None = field(default=None, repr=False)
+    # Agora's Web Studio saves every website here, one folder per business. None: <data_dir>/websites
+    # (tests); from_env uses LOGOS_SITES_DIR or Documents\Logos Websites.
+    sites_dir: Path | None = None
+    edge_path: str | None = None  # Microsoft Edge for site previews (found automatically when unset)
 
     def __post_init__(self) -> None:
         if self.phone_access and len((self.phone_passcode or "").strip()) < 6:
@@ -43,6 +47,10 @@ class AppConfig:
     @property
     def db_path(self) -> Path:
         return self.data_dir / "logos.db"
+
+    @property
+    def websites_dir(self) -> Path:
+        return (self.sites_dir or self.data_dir / "websites").expanduser().resolve()
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "AppConfig":
@@ -78,6 +86,9 @@ class AppConfig:
         if (get("LOGOS_PHONE_ACCESS") or "").lower() in ("1", "true", "yes", "on"):
             kwargs["phone_access"] = True
             kwargs["phone_passcode"] = get("LOGOS_PHONE_PASSCODE")
+        kwargs["sites_dir"] = Path(get("LOGOS_SITES_DIR") or Path.home() / "Documents" / "Logos Websites").expanduser()
+        if edge := get("LOGOS_EDGE_PATH"):
+            kwargs["edge_path"] = edge
         if hosts := get("LOGOS_ALLOWED_HOSTS"):
             kwargs["allowed_hosts"] = tuple(h.strip() for h in hosts.split(",") if h.strip())
         return cls(**kwargs)

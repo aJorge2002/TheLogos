@@ -36,6 +36,7 @@ class ToolContext:
     plans: Any = None  # plans the model can propose (backend.praxis.planner.Plans)
     conversation_id: int | None = None  # the conversation the tool was called from
     prospects: Any = None  # the prospect and customer tracker (backend.agora.prospects)
+    company: Any = None  # Agora's departments and their work orders (backend.agora.company)
 
 
 @dataclass(frozen=True)

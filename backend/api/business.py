@@ -56,6 +56,20 @@ async def today(request: Request) -> dict[str, Any]:
         "total": prospects.count(),
         "briefing": None if briefing is None else {"plan": briefing, "latest": latest},
         "plans_attention": sum(1 for p in plans if p["status"] in ("proposed", "waiting")),
+        "company": _company_today(request),
+    }
+
+
+def _company_today(request: Request) -> dict[str, Any] | None:
+    company = getattr(request.app.state, "company", None)
+    if company is None:
+        return None
+    status = company.status()
+    return {
+        "departments": [{k: d[k] for k in ("key", "label", "counts", "working_on")} for d in status["departments"]],
+        "waiting_owner": status["waiting_owner"],
+        "failed": status["failed"],
+        "drafts_waiting": status["drafts_waiting"],
     }
 
 

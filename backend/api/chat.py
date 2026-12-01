@@ -220,6 +220,8 @@ async def begin_turn(
     tools: list[Any],
     approval_timeout_s: float | None = None,
     plans: Any = None,
+    num_ctx: int | None = None,
+    company: Any = None,
 ) -> AsyncIterator[str]:
     """Store the user's message and start the reply (agent loop, NDJSON events). Shared by chats,
     incognito chats and plan steps, so every turn gets the same memories, knowledge, tools,
@@ -245,6 +247,7 @@ async def begin_turn(
         conversation_id=conversation_id,
         approval_timeout_s=approval_timeout_s,
         prospects=getattr(app.state, "prospects", None),
+        company=company if company is not None else getattr(app.state, "company", None),
     )
     system_prompt = settings.system_prompt
     if runtime.knowledge is not None:
@@ -264,7 +267,8 @@ async def begin_turn(
         "assistant_message": assistant,
         "tools": [tool.name for tool in runtime.offered],
     }
-    options = GenerationOptions(temperature=settings.temperature, num_ctx=settings.num_ctx)
+    # Departments ask for a larger context: their prompts carry briefs and design notes.
+    options = GenerationOptions(temperature=settings.temperature, num_ctx=max(num_ctx, settings.num_ctx or 0) if num_ctx else settings.num_ctx)
     return run_turn(
         store=store,
         provider=provider,
