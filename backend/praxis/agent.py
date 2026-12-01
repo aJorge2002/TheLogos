@@ -51,10 +51,12 @@ class ToolRuntime:
     permissions: Permissions
     broker: ApprovalBroker
     workspace: Path | None = None  # where run_python / run_command run
+    library: Any = None  # the Library of Alexandria: readable by file tools, never writable
     sandbox: FileSandbox = field(init=False)
 
     def __post_init__(self) -> None:
-        self.sandbox = FileSandbox(self.permissions.roots)
+        read_only = [str(self.library.folder)] if self.library is not None else []
+        self.sandbox = FileSandbox(self.permissions.roots, read_only=read_only)
 
     @property
     def offered(self) -> list[Tool]:
@@ -242,7 +244,7 @@ async def run_turn(
                             started = time.monotonic()
                             try:
                                 with anyio.fail_after(TOOL_TIMEOUT_S):
-                                    result = _clip(await tool.run(call.arguments, ToolContext(runtime.sandbox, runtime.workspace)))  # type: ignore[union-attr]
+                                    result = _clip(await tool.run(call.arguments, ToolContext(runtime.sandbox, runtime.workspace, runtime.library)))  # type: ignore[union-attr]
                                 if tool.untrusted_output:
                                     tainted = True
                             except ToolError as exc:

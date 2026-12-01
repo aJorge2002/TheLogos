@@ -29,12 +29,14 @@ def _key(path: Path) -> str:
 
 
 class FileSandbox:
-    def __init__(self, roots: list[str]) -> None:
+    def __init__(self, roots: list[str], read_only: list[str] | None = None) -> None:
         self.roots = [Path(root).expanduser().resolve() for root in roots]
+        # Readable but never writable (the Library of Alexandria).
+        self.read_only = [Path(root).expanduser().resolve() for root in read_only or []]
 
-    def _root_of(self, path: Path) -> Path | None:
+    def _root_of(self, path: Path, *, include_read_only: bool = False) -> Path | None:
         target = _key(path)
-        for root in self.roots:
+        for root in self.roots + (self.read_only if include_read_only else []):
             base = _key(root)
             if target == base or target.startswith(base.rstrip("\\/") + os.sep):
                 return root
@@ -44,11 +46,11 @@ class FileSandbox:
         # Imported here to avoid a cycle: tools.py imports this module.
         from backend.praxis.tools import ToolError
 
-        if not self.roots:
+        candidate = Path(raw).expanduser()
+        if not self.roots and not (candidate.is_absolute() and self.read_only):
             raise ToolError(
                 "No folders are allowed yet. The user can allow one in Settings → Permissions."
             )
-        candidate = Path(raw).expanduser()
         if not candidate.is_absolute():
             if len(self.roots) != 1:
                 allowed = ", ".join(str(r) for r in self.roots)
@@ -58,14 +60,14 @@ class FileSandbox:
             resolved = candidate.resolve(strict=True)
         except FileNotFoundError:
             resolved = candidate.resolve(strict=False)
-            if self._root_of(resolved) is None:
+            if self._root_of(resolved, include_read_only=True) is None:
                 raise ToolError(f"'{raw}' is outside the allowed folders") from None
             allowed = "; ".join(str(r) for r in self.roots)
             raise ToolError(f"'{raw}' was not found. Allowed folders: {allowed}") from None
         except OSError as exc:
             raise ToolError(f"'{raw}' cannot be opened: {exc.strerror or exc}") from None
 
-        root = self._root_of(resolved)
+        root = self._root_of(resolved, include_read_only=True)
         if root is None:
             raise ToolError(f"'{raw}' is outside the allowed folders")
         if any(is_protected(part) for part in resolved.relative_to(root).parts):

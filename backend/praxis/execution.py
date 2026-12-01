@@ -121,7 +121,9 @@ async def run_python(arguments: dict[str, Any], context: ToolContext) -> str:
     try:
         # -I: isolated (ignores user site-packages and PYTHON* variables); -X utf8: UTF-8 I/O.
         argv = [sys.executable, "-I", "-X", "utf8", str(script)]
-        return await run_bounded(argv, cwd=workspace, env=scrubbed_environment(), timeout=TIMEOUT_S)
+        # Agg: matplotlib draws to files (plt.savefig) and plt.show() returns instead of waiting.
+        env = {**scrubbed_environment(), "MPLBACKEND": "Agg"}
+        return await run_bounded(argv, cwd=workspace, env=env, timeout=TIMEOUT_S)
     finally:
         script.unlink(missing_ok=True)
 

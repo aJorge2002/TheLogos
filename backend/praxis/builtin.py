@@ -112,6 +112,47 @@ async def write_file(arguments: dict[str, Any], context: ToolContext) -> str:
     return await anyio.to_thread.run_sync(_write, path, content, mode)
 
 
+def _size(n: int) -> str:
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:,.0f} {unit}" if unit == "bytes" else f"{n:,.1f} {unit}"
+        n /= 1024
+    return str(n)
+
+
+def _describe_item(item: dict[str, Any]) -> str:
+    profile = item["profile"]
+    lines = [f"- {item['name']} ({item['format']}, {_size(item['size_bytes'])}) — path: {item['path']}"]
+    if "columns" in profile:
+        shape = f"{profile['rows']:,} rows × {profile['column_count']} columns"
+        if profile.get("sheets"):
+            shape += f"; sheets: {', '.join(s['name'] for s in profile['sheets'])} (profiled: {profile['sheet']})"
+        lines.append(f"  {shape}")
+        lines.append("  columns: " + ", ".join(f"{c['name']} ({c['type']})" for c in profile["columns"][:40]))
+        if profile.get("preview"):
+            lines.append("  first rows: " + " | ".join(", ".join(row) for row in profile["preview"][:3]))
+    elif "pages" in profile:
+        lines.append(f"  PDF, {profile['pages']} pages" + (f", title: {profile['title']}" if profile.get("title") else ""))
+    elif "words" in profile:
+        lines.append(f"  {profile['words']:,} words" + (f"; headings: {', '.join(profile['headings'][:10])}" if profile.get("headings") else ""))
+    elif "structure" in profile:
+        lines.append(f"  JSON {profile['structure']}" + (f"; keys: {', '.join(profile['keys'][:20])}" if profile.get("keys") else ""))
+    return "\n".join(lines)
+
+
+async def library_catalog(arguments: dict[str, Any], context: ToolContext) -> str:
+    if context.library is None:
+        raise ToolError("The library is not available")
+    items = context.library.list()
+    if not items:
+        return "The Library of Alexandria is empty. The user can add files in Settings → Library of Alexandria."
+    header = (
+        f"The Library of Alexandria — {len(items)} item(s). Read documents with read_file; analyse data "
+        "sets with run_python (pandas is available), using the full paths below. Library files are read-only."
+    )
+    return "\n".join([header, *(_describe_item(item) for item in items)])
+
+
 def default_tools() -> list[Tool]:
     return [
         Tool(
@@ -138,6 +179,17 @@ def default_tools() -> list[Tool]:
             run=read_file,
             needs_roots=True,
             untrusted_output=True,
+        ),
+        Tool(
+            name="library_catalog",
+            description=(
+                "List the user's Library of Alexandria: every uploaded document and data set, with its "
+                "path, size, and — for data sets — columns, types and first rows."
+            ),
+            parameters={"type": "object", "properties": {}},
+            risk="read",
+            run=library_catalog,
+            untrusted_output=True,  # sample rows are the user's content
         ),
         Tool(
             name="write_file",

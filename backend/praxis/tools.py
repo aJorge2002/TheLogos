@@ -20,6 +20,7 @@ class ToolError(Exception):
 class ToolContext:
     sandbox: FileSandbox
     workspace: Path | None = None  # working folder for run_python / run_command
+    library: Any = None  # the Library of Alexandria (backend.mnemosyne.library.Library)
 
 
 @dataclass(frozen=True)

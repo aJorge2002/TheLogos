@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DEFAULT_TITLE = "New conversation"
 MAX_TITLE_LENGTH = 200
 
@@ -116,6 +116,24 @@ PRAGMA user_version = 2;
 COMMIT;
 """
 
+# V3: the Library of Alexandria — the catalogue of uploaded files (stored in data/library).
+_MIGRATE_V3 = """
+BEGIN;
+CREATE TABLE library_items (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,          -- the original file name
+    stored_name  TEXT NOT NULL UNIQUE,   -- the file in data/library
+    kind         TEXT NOT NULL CHECK (kind IN ('dataset', 'document')),
+    format       TEXT NOT NULL,
+    size_bytes   INTEGER NOT NULL,
+    sha256       TEXT NOT NULL UNIQUE,   -- identical uploads are stored once
+    profile      TEXT NOT NULL,          -- JSON: columns, rows, preview…
+    created_at   TEXT NOT NULL
+);
+PRAGMA user_version = 3;
+COMMIT;
+"""
+
 _JSON_MESSAGE_FIELDS = ("tool_calls",)
 
 
@@ -178,6 +196,11 @@ class Mnemosyne:
                 broken = conn.execute("PRAGMA foreign_key_check").fetchall()
                 if broken:
                     raise RuntimeError(f"Schema migration left broken references: {broken[:5]}")
+                version = 2
+            if version < 3:
+                if not fresh:
+                    self._backup(conn, version)
+                conn.executescript(_MIGRATE_V3)
         finally:
             conn.close()
 
@@ -420,6 +443,54 @@ class Mnemosyne:
                 (before_id, before_id, max(1, min(limit, 500))),
             ).fetchall()
         return [self._audit(row) for row in rows]
+
+    # --- library ----------------------------------------------------------
+
+    @staticmethod
+    def _library_item(row: sqlite3.Row) -> dict[str, Any]:
+        item = dict(row)
+        item["profile"] = json.loads(item["profile"])
+        return item
+
+    def add_library_item(
+        self,
+        *,
+        name: str,
+        stored_name: str,
+        kind: str,
+        fmt: str,
+        size_bytes: int,
+        sha256: str,
+        profile: dict[str, Any],
+    ) -> dict[str, Any]:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "INSERT INTO library_items (name, stored_name, kind, format, size_bytes, sha256, profile, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (name, stored_name, kind, fmt, size_bytes, sha256, json.dumps(profile, ensure_ascii=False), utcnow()),
+            )
+            row = conn.execute("SELECT * FROM library_items WHERE id = ?", (cursor.lastrowid,)).fetchone()
+        return self._library_item(row)
+
+    def list_library(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM library_items ORDER BY id DESC").fetchall()
+        return [self._library_item(row) for row in rows]
+
+    def get_library_item(self, item_id: int) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM library_items WHERE id = ?", (item_id,)).fetchone()
+        return self._library_item(row) if row else None
+
+    def find_library_item(self, sha256: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM library_items WHERE sha256 = ?", (sha256,)).fetchone()
+        return self._library_item(row) if row else None
+
+    def delete_library_item(self, item_id: int) -> bool:
+        with self._connect() as conn:
+            cursor = conn.execute("DELETE FROM library_items WHERE id = ?", (item_id,))
+        return cursor.rowcount > 0
 
     # --- diagnostics ----------------------------------------------------
 

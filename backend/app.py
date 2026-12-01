@@ -10,10 +10,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend import __version__
-from backend.api import chat, conversations, praxis, system
+from backend.api import chat, conversations, library, praxis, system
 from backend.config import AppConfig
 from backend.errors import install_error_handlers
 from backend.mnemosyne import Mnemosyne
+from backend.mnemosyne.library import Library
 from backend.nous import OllamaProvider, OpenAICompatibleProvider, Provider, ProviderRegistry
 from backend.security import DEV_SERVER_PORT, OriginGuard
 from backend.praxis import ApprovalBroker, default_tools
@@ -51,6 +52,7 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.state.broker = ApprovalBroker()
     app.state.workspace = config.data_dir / "workspace"  # where run_python / run_command run
     app.state.workspace.mkdir(parents=True, exist_ok=True)
+    app.state.library = Library(store, config.data_dir / "library")  # the Library of Alexandria
 
     # Refuse state-changing requests made by other websites (CSRF protection).
     app.add_middleware(OriginGuard, hosts=config.allowed_hosts, ports=(config.port, DEV_SERVER_PORT))
@@ -62,6 +64,7 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.include_router(conversations.router)
     app.include_router(chat.router)
     app.include_router(praxis.router)
+    app.include_router(library.router)
 
     dist = config.frontend_dist
     if dist is not None and (dist / "index.html").is_file():
