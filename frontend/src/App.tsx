@@ -7,6 +7,7 @@ import { CloseIcon, MenuIcon } from "./components/icons";
 import { ModelSelector } from "./components/ModelSelector";
 import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
 import { Sidebar, type Health } from "./components/Sidebar";
+import { Splash, markSplashSeen, shouldShowSplash } from "./components/Splash";
 import { useChat } from "./hooks/useChat";
 import { useSystem } from "./hooks/useSystem";
 
@@ -29,6 +30,8 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Conversation | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // The app loads behind the opening sequence, so data is ready when it fades.
+  const [splash, setSplash] = useState(shouldShowSplash);
 
   const { models, settings } = system;
   const activeModel = useMemo(() => models.find((m) => m.id === selectedModel) ?? null, [models, selectedModel]);
@@ -235,6 +238,15 @@ export default function App() {
           busy={deleting}
           onConfirm={confirmDelete}
           onCancel={() => setPendingDelete(null)}
+        />
+      )}
+
+      {splash && (
+        <Splash
+          onDone={() => {
+            markSplashSeen();
+            setSplash(false);
+          }}
         />
       )}
     </div>

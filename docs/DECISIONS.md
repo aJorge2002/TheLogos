@@ -2,6 +2,20 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Opening sequence (2026-11-30)
+
+- **One deliberate exception to "no unnecessary animation"**, requested by the owner: a ~4 s
+  opening sequence ("The Logos awakens") that joins the themes — Euclid's inscribed hexagon and
+  an astrolabe with Greek numerals (ancient), circuit traces carrying a pulse (transhuman), and
+  ΛΟΓΟΣ resolving out of Greek letters and binary (wisdom from the machine).
+- **Bounded**: once per launch (`sessionStorage`), skippable by any click or key (the key is not
+  typed into the composer), and not shown with `prefers-reduced-motion`. The app loads behind it.
+- **SVG + CSS only**, no animation library. Strokes use `pathLength=1` so every line draws with
+  the same two keyframes.
+- **JS timers start on the first animation frame** — found in browser testing: CSS animations
+  begin only when the page paints, so a late first paint let the JS letter-decode finish before
+  the drawing started. Sharing the first frame as the clock keeps them in step.
+
 ## V2 stage 1 — tool-calling plumbing (2026-11-30)
 
 - **Report tool calls, never execute them, until Praxis exists** — executing anything needs the

@@ -196,3 +196,141 @@
     animation: none;
   }
 }
+
+/* Opening sequence — see components/Splash.tsx for the timeline. */
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  background: var(--color-obsidian);
+  cursor: pointer;
+  user-select: none;
+  transition: opacity 600ms ease;
+}
+.splash.leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+.splash-mark {
+  width: min(72vmin, 560px);
+  height: auto;
+  overflow: visible;
+  transition: transform 700ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.splash.leaving .splash-mark {
+  transform: scale(1.06);
+}
+
+/* Strokes drawn with pathLength=1: dash the whole path, then slide it into view. */
+.splash .draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: logos-draw var(--dur, 900ms) cubic-bezier(0.65, 0, 0.35, 1) var(--delay, 0ms) forwards;
+}
+@keyframes logos-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.splash-construction {
+  opacity: 0.3;
+  animation: logos-recede 1200ms ease 2000ms forwards;
+}
+@keyframes logos-recede {
+  to {
+    opacity: 0.1;
+  }
+}
+
+.splash-astrolabe {
+  opacity: 0;
+  transform-origin: 220px 220px;
+  transform: rotate(-24deg);
+  animation:
+    logos-appear var(--dur, 900ms) ease var(--delay, 0ms) forwards,
+    logos-turn 3400ms cubic-bezier(0.2, 0.65, 0.15, 1) 0ms forwards;
+}
+@keyframes logos-appear {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes logos-turn {
+  to {
+    transform: rotate(0deg);
+  }
+}
+.splash-numeral {
+  fill: var(--color-muted);
+  font-family: var(--font-serif);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+}
+
+.splash-pulse {
+  opacity: 0;
+  stroke-dasharray: 0.14 1.2;
+  stroke-dashoffset: 0.14;
+  animation: logos-pulse 900ms cubic-bezier(0.4, 0, 0.6, 1) var(--delay, 0ms) forwards;
+}
+@keyframes logos-pulse {
+  0% {
+    opacity: 1;
+    stroke-dashoffset: 0.14;
+  }
+  100% {
+    opacity: 1;
+    stroke-dashoffset: -1.06;
+  }
+}
+
+.splash-node {
+  stroke: var(--color-bronze);
+  stroke-width: 1.4;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0);
+  animation: logos-node 500ms cubic-bezier(0.3, 1.6, 0.5, 1) var(--delay, 0ms) forwards;
+}
+@keyframes logos-node {
+  60% {
+    fill: var(--color-bronze-bright);
+  }
+  to {
+    transform: scale(1);
+    fill: var(--color-obsidian);
+  }
+}
+
+.splash-word {
+  display: flex;
+  margin-top: 0.5rem;
+  min-height: 1.2em;
+  font-size: clamp(1.75rem, 5vmin, 2.75rem);
+  color: var(--color-ivory);
+}
+.splash-letter {
+  display: inline-block;
+  width: 1.15em;
+  text-align: center;
+}
+.splash-motto {
+  opacity: 0;
+  font-size: 0.72rem;
+  color: var(--color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.7em;
+  animation: logos-motto 1000ms cubic-bezier(0.2, 0.7, 0.2, 1) 2300ms forwards;
+}
+@keyframes logos-motto {
+  to {
+    opacity: 1;
+    letter-spacing: 0.32em;
+  }
+}

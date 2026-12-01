@@ -17,6 +17,8 @@ provider.
 - Settings: default model, system prompt, history window, context window, temperature
 - System status: backend, Ollama connectivity, models, active model, storage
 - Responsive layout for desktop and narrow windows
+- An opening sequence on launch — click or press any key to skip; it is not shown if
+  Windows is set to reduce animations
 
 ## Requirements
 

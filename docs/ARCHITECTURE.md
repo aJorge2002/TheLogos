@@ -109,7 +109,7 @@ React 19 + TypeScript + Vite + Tailwind CSS 4. Runtime dependencies: `react`, `r
 | `src/api/` | Typed client, NDJSON stream reader, API types |
 | `src/hooks/useChat.ts` | Conversations, messages, send/stop lifecycle (per-frame token batching) |
 | `src/hooks/useSystem.ts` | Status polling (30 s), models, settings |
-| `src/components/` | Sidebar, ChatView, MessageItem, Markdown/CodeBlock, Composer, ModelSelector, SettingsDialog, Dialog |
+| `src/components/` | Sidebar, ChatView, MessageItem, Markdown/CodeBlock, Composer, ModelSelector, SettingsDialog, Dialog, Splash (opening sequence) |
 | `src/index.css` | Design tokens and Markdown styles |
 
 Design tokens: obsidian `#111111`, charcoal `#242424`, aged ivory `#E8E2D5`, muted bronze
