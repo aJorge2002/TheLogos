@@ -123,6 +123,40 @@ def test_invalid_arguments_are_blocked_before_running(client, provider, app, not
     assert app.state.store.list_audit()[0]["decision"] == "blocked"
 
 
+def test_model_is_told_which_folders_it_may_use(client, provider, app, notes):
+    # Found live: without this, models guess paths like "notes" or "Documents".
+    allow_folder(app, notes)
+    send(client, "hi")
+    specs = {spec.name: spec for spec in provider.calls[-1]["tools"]}
+    assert str(notes.resolve()) in specs["list_directory"].description
+    assert str(notes.resolve()) in specs["read_file"].description
+    assert str(notes.resolve()) not in specs["current_time"].description
+
+
+def test_not_found_errors_point_to_the_allowed_folders(client, provider, app, notes):
+    allow_folder(app, notes)
+    provider.script = [
+        {"tool_calls": [ToolCall("c1", "list_directory", {"path": "notes"})]},
+        {"chunks": ["Found it."]},
+    ]
+    _, events = send(client)
+    result = next(e for e in events if e["type"] == "tool_result")["message"]["content"]
+    assert "'notes' was not found" in result
+    assert str(notes.resolve()) in result
+
+
+def test_empty_reply_is_explained(client, provider):
+    # Found live: a model can reason, then emit a tool call Ollama cannot parse — leaving
+    # no answer and no call. Say so instead of showing a blank reply.
+    provider.thinking = ["I will call read_file."]
+    provider.script = [{"chunks": []}]
+    _, events = send(client, "Read my .env")
+    final = events[-1]
+    assert final["type"] == "done"
+    assert final["message"]["status"] == "error"
+    assert "without a reply" in final["message"]["error"]
+
+
 def test_without_tool_calls_the_turn_is_unchanged(client, provider):
     _, events = send(client, "hello")
     assert types(events) == ["start", "delta", "delta", "done"]

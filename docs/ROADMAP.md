@@ -12,10 +12,10 @@ execution → audit log.
 
 | Stage | Scope | Status |
 |---|---|---|
-| 0 | Foundations: schema v2, token-aware context, model capability discovery, Origin/CSRF checks, runs decoupled from HTTP | Planned |
+| 0 | Foundations: schema v2 ✅, Origin/CSRF checks ✅; token-aware context, model capability discovery, runs decoupled from HTTP (deferred to stage 6) | Partly done |
 | 1 | Tool-calling plumbing in Nous and `/api/chat` | ✅ Done |
-| 2 | Praxis core: registry, policy, approvals, audit log, agent loop, UI; read-only tools first | Next |
-| 3 | Write/execute tools: file write, Python, terminal (approval-gated), opt-in web fetch | Planned |
+| 2 | Praxis core: registry, policy, approvals, audit log, agent loop, UI; read-only tools first | ✅ Done |
+| 3 | Write/execute tools: file write, Python, terminal (approval-gated), opt-in web fetch | Next |
 | 4 | Knowledge: embeddings, ingestion jobs, hybrid FTS5 + vector search, RAG with citations, approved memories | Planned |
 | 5 | Obsidian: vault indexing, read tools, approved writes to a `Logos/` folder | Planned |
 | 6 | Planning: structured plans, plan approval, resumable step runner, roles | Planned |

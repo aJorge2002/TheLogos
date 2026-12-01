@@ -27,6 +27,7 @@ from backend.nous import (
     Provider,
     ProviderError,
     ToolCall,
+    ToolSpec,
     ToolsNotSupported,
     build_context,
 )
@@ -59,6 +60,23 @@ class ToolRuntime:
     def find(self, name: str) -> Tool | None:
         return next((tool for tool in self.offered if tool.name == name), None)
 
+    def specs(self) -> list[ToolSpec] | None:
+        """Tool definitions for the model. File tools name the allowed folders: without
+        that, models guess paths ("notes", "Documents") that do not exist."""
+        roots = [str(root) for root in self.sandbox.roots]
+        specs = []
+        for tool in self.offered:
+            spec = tool.spec()
+            if tool.needs_roots and roots:
+                where = (
+                    f" The allowed folder is {roots[0]}; paths may be relative to it ('.' is the folder itself)."
+                    if len(roots) == 1
+                    else f" Allowed folders: {'; '.join(roots)}. Use full paths."
+                )
+                spec = ToolSpec(spec.name, spec.description + where, spec.parameters)
+            specs.append(spec)
+        return specs or None
+
 
 def _line(event: dict[str, Any]) -> str:
     return json.dumps(event, ensure_ascii=False) + "\n"
@@ -88,8 +106,7 @@ async def run_turn(
     thinking: list[str] = []
     open_reply = True  # the current assistant message is still being written
     tainted = False
-    tools = runtime.offered if runtime else []
-    specs = [tool.spec() for tool in tools] or None
+    specs = runtime.specs() if runtime else None
 
     def save(**fields: Any) -> dict[str, Any] | None:
         return store.update_message(
@@ -143,7 +160,16 @@ async def run_turn(
                     await upstream.aclose()
 
             if not calls:
-                final = save(status="complete")
+                if "".join(content).strip():
+                    final = save(status="complete")
+                else:
+                    # Seen live: a model reasons, then emits a tool call Ollama cannot parse,
+                    # leaving no answer and no call. Explain it rather than show a blank reply.
+                    final = save(
+                        status="error",
+                        error="The model ended without a reply (it may have attempted a tool call that "
+                        "could not be read). Try again, rephrase, or choose another model.",
+                    )
                 open_reply = False
                 yield _line({"type": "done", "message": final, "content": "".join(content), "tool_calls": [], "stats": stats})
                 return

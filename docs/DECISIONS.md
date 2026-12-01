@@ -2,6 +2,38 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## V2 stage 2 — Praxis core (2026-11-30)
+
+- **One path for every action**: registry → validation → policy → approval → run → audit.
+  Later tools (write, execute, network) plug into the same path; nothing bypasses it.
+- **Read-only tools first** (`current_time`, `list_directory`, `read_file`): the machinery is
+  proven before anything that can change state exists.
+- **Defaults by risk**: reading inside allowed folders is allowed; write/execute/network ask.
+  Per-tool overrides (allow / ask first / never); "never" tools are not offered at all.
+- **No folders by default** — file tools are inert until the owner allows a folder. Whole
+  drives cannot be allowed; protected files (secrets, keys, VCS, environments, databases) stay
+  unreadable inside allowed folders, even with approval (verified live with a decoy `.env`).
+- **Untrusted content escalates**: after a tool returns outside content, any non-read tool must
+  be approved even if set to allow — a file could carry prompt-injection text.
+- **Sandbox resolves before checking** (symlinks, junctions, `..`). Junctions need no special
+  rights on Windows, so they are tested explicitly.
+- **Audit log is append-only in the database** (triggers), records every outcome including
+  blocked, denied, timed out and cancelled, and is not tied to conversation lifetime.
+- **Approvals are in-memory and cancel-on-disconnect**: an approval nobody answers is a denial.
+  *Deferred*: runs that survive the browser closing — not needed while cancellation is the
+  safe default; revisit for long-running plans (stage 6).
+- **CSRF protection by Origin / Sec-Fetch-Site** rather than tokens: browsers always send them
+  on cross-site writes; any local process could call the API anyway (same user, no login).
+- **Schema v2 by table rebuild with a pre-migration backup** — SQLite cannot alter a CHECK
+  constraint. Rehearsed on a copy of the owner's real database before shipping: all data
+  preserved, integrity ok.
+- **Models are told the allowed folders** in the file tools' descriptions, and "not found"
+  errors list them — found live: `qwen3:8b` otherwise guessed `notes`, then `Documents`.
+- **Empty replies are explained** — found live: a model can reason, then emit a tool call
+  Ollama cannot parse, leaving neither text nor a call.
+- **Each model step is its own message**, so history, context and the UI all show the exchange
+  as it happened; the UI shows results inside the card of the call they answer.
+
 ## Opening sequence (2026-11-30)
 
 - **One deliberate exception to "no unnecessary animation"**, requested by the owner: a ~4 s

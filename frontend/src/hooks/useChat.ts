@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
-import type { Conversation, Message, ModelInfo } from "../api/types";
+import type { Approval, Conversation, Message, ModelInfo } from "../api/types";
 
 type MessageMap = Record<number, Message[]>;
 
@@ -34,6 +34,9 @@ export function useChat() {
   const [messages, setMessages] = useState<MessageMap>({});
   const [loadingId, setLoadingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [approvals, setApprovals] = useState<Record<string, Approval>>({});
+  const [deciding, setDeciding] = useState<Record<string, boolean>>({});
   const [streaming, setStreaming] = useState<{ conversationId: number; controller: AbortController } | null>(null);
   const streamingRef = useRef(streaming);
   streamingRef.current = streaming;
@@ -108,6 +111,7 @@ export function useChat() {
     async (content: string, model: ModelInfo): Promise<boolean> => {
       if (streamingRef.current || !content.trim()) return false;
       setError(null);
+      setNotice(null);
 
       let conversationId = activeId;
       let created = false;
@@ -190,6 +194,45 @@ export function useChat() {
               pendingContent += event.text;
               schedule();
               break;
+            case "tool_call": {
+              // The model asked for a tool: this step's text is finished; the card shows progress.
+              flush();
+              const call = event.tool_call;
+              patchMessage(cid, event.message_id ?? assistantId, (m) => ({
+                ...m,
+                status: "complete",
+                tool_calls: [...(m.tool_calls ?? []), call],
+              }));
+              break;
+            }
+            case "approval_required": {
+              const approval = event.approval;
+              setApprovals((prev) => ({ ...prev, [approval.tool_call_id]: approval }));
+              break;
+            }
+            case "approval_resolved": {
+              const resolvedId = event.approval_id;
+              setApprovals((prev) =>
+                Object.fromEntries(Object.entries(prev).filter(([, a]) => a.id !== resolvedId)),
+              );
+              break;
+            }
+            case "tool_result": {
+              const result = event.message;
+              setMessages((prev) => ({ ...prev, [cid]: [...(prev[cid] ?? []), result] }));
+              break;
+            }
+            case "assistant_message": {
+              // The model continues with the tool results, as a new reply.
+              flush();
+              const next = event.message;
+              assistantId = next.id;
+              setMessages((prev) => ({ ...prev, [cid]: [...(prev[cid] ?? []), next] }));
+              break;
+            }
+            case "notice":
+              setNotice(event.text);
+              break;
             case "done": {
               flush();
               const final = event.message;
@@ -229,6 +272,8 @@ export function useChat() {
         patchMessage(cid, assistantId, (m) => ({ ...m, status: "error", error: `Connection lost: ${errorText(e)}` }));
         return true;
       } finally {
+        // Any approval still shown is void: the server treats an unanswered one as denied.
+        setApprovals({});
         streamingRef.current = null;
         setStreaming(null);
         void refreshConversations();
@@ -236,6 +281,21 @@ export function useChat() {
     },
     [activeId, patchMessage, refreshConversations],
   );
+
+  /** Answer an approval request shown in the chat. */
+  const decide = useCallback(async (approval: Approval, approve: boolean) => {
+    setDeciding((prev) => ({ ...prev, [approval.id]: true }));
+    try {
+      await api.decideApproval(approval.id, approve);
+    } catch (e) {
+      setApprovals((prev) =>
+        Object.fromEntries(Object.entries(prev).filter(([, a]) => a.id !== approval.id)),
+      );
+      setError(e instanceof ApiError && e.status === 404 ? "That request is no longer waiting for an answer." : errorText(e));
+    } finally {
+      setDeciding((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== approval.id)));
+    }
+  }, []);
 
   return {
     conversations,
@@ -255,5 +315,11 @@ export function useChat() {
     deleteConversation,
     send,
     stop,
+    /** Pending approvals keyed by tool call id. */
+    approvals,
+    deciding,
+    decide,
+    notice,
+    setNotice,
   };
 }

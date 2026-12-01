@@ -60,7 +60,8 @@ class FileSandbox:
             resolved = candidate.resolve(strict=False)
             if self._root_of(resolved) is None:
                 raise ToolError(f"'{raw}' is outside the allowed folders") from None
-            raise ToolError(f"'{raw}' was not found") from None
+            allowed = "; ".join(str(r) for r in self.roots)
+            raise ToolError(f"'{raw}' was not found. Allowed folders: {allowed}") from None
         except OSError as exc:
             raise ToolError(f"'{raw}' cannot be opened: {exc.strerror or exc}") from None
 

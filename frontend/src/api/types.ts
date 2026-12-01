@@ -1,6 +1,6 @@
 // Mirrors backend/schemas.py
 
-export type Role = "system" | "user" | "assistant";
+export type Role = "system" | "user" | "assistant" | "tool";
 export type MessageStatus = "complete" | "streaming" | "cancelled" | "error" | "interrupted";
 
 export interface Conversation {
@@ -23,6 +23,11 @@ export interface Message {
   provider: string | null;
   model: string | null;
   error: string | null;
+  /** Assistant messages: the tools the model asked for in this step. */
+  tool_calls?: ToolCall[] | null;
+  /** Tool messages: which call this result answers, and the tool that produced it. */
+  tool_call_id?: string | null;
+  tool_name?: string | null;
   created_at: string;
 }
 
@@ -84,11 +89,59 @@ export interface SystemStatus {
   settings: Settings;
 }
 
-/** A model's request to call a tool. The server reports it; it never executes it. */
+/** A model's request to call a tool. Conversations run it only through Praxis. */
 export interface ToolCall {
   id: string;
   name: string;
   arguments: Record<string, unknown>;
+}
+
+export type Risk = "read" | "write" | "execute" | "network";
+export type ToolMode = "allow" | "ask" | "deny";
+
+/** A tool call waiting for the user's decision. */
+export interface Approval {
+  id: string;
+  tool: string;
+  arguments: Record<string, unknown>;
+  risk: Risk;
+  reason: string;
+  tool_call_id: string;
+  conversation_id: number | null;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface ToolInfo {
+  name: string;
+  description: string;
+  risk: Risk;
+  mode: ToolMode;
+  needs_folders: boolean;
+  offered: boolean;
+}
+
+export interface Permissions {
+  tools_enabled: boolean;
+  roots: string[];
+  tool_modes: Record<string, ToolMode>;
+}
+
+export interface AuditEntry {
+  id: number;
+  created_at: string;
+  conversation_id: number | null;
+  message_id: number | null;
+  tool: string;
+  risk: Risk | null;
+  arguments: Record<string, unknown>;
+  decision: "allowed" | "approved" | "denied" | "blocked";
+  decided_by: "policy" | "user" | "timeout" | "cancelled";
+  status: "ok" | "error" | "skipped";
+  result_preview: string | null;
+  result_size: number | null;
+  error: string | null;
+  duration_ms: number | null;
 }
 
 export type StreamEvent =
@@ -99,10 +152,16 @@ export type StreamEvent =
       conversation?: Conversation;
       user_message?: Message;
       assistant_message?: Message;
+      tools?: string[];
     }
   | { type: "thinking"; text: string }
   | { type: "delta"; text: string }
-  | { type: "tool_call"; tool_call: ToolCall }
+  | { type: "tool_call"; tool_call: ToolCall; message_id?: number }
+  | { type: "approval_required"; approval: Approval }
+  | { type: "approval_resolved"; approval_id: string; approved: boolean; decided_by: string }
+  | { type: "tool_result"; tool_call_id: string; tool: string; status: "ok" | "error" | "denied"; message: Message }
+  | { type: "assistant_message"; message: Message }
+  | { type: "notice"; text: string }
   | {
       type: "done";
       message: Message | null;

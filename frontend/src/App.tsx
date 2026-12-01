@@ -186,7 +186,26 @@ export default function App() {
           </div>
         )}
 
-        <ChatView conversationId={chat.activeId} messages={chat.messages} loading={chat.loading} />
+        <ChatView
+          conversationId={chat.activeId}
+          messages={chat.messages}
+          loading={chat.loading}
+          live={chat.streamingId !== null && chat.streamingId === chat.activeId}
+          approvals={chat.approvals}
+          deciding={chat.deciding}
+          onDecide={chat.decide}
+        />
+
+        {chat.notice && (
+          <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
+            <div role="status" className="mb-2 flex items-start justify-between gap-3 rounded-md border border-line bg-ash px-3 py-2 text-sm text-parchment">
+              <span>{chat.notice}</span>
+              <button type="button" className="shrink-0 text-muted hover:text-ivory" onClick={() => chat.setNotice(null)} aria-label="Dismiss notice">
+                <CloseIcon size={14} />
+              </button>
+            </div>
+          </div>
+        )}
 
         {chat.error && (
           <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">

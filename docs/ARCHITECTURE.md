@@ -1,6 +1,6 @@
 # Architecture
 
-The Logos V1 is a single local process: a FastAPI server that exposes a JSON/NDJSON API and
+The Logos is a single local process: a FastAPI server that exposes a JSON/NDJSON API and
 serves the built React interface. It talks to Ollama on the same machine and stores everything
 in one SQLite file.
 
@@ -9,7 +9,8 @@ Browser (React UI)  ──HTTP──▶  FastAPI (127.0.0.1:8000)
                                  ├── api/        routers: system, conversations, chat
                                  ├── nous/       providers ──HTTP──▶ Ollama (127.0.0.1:11434)
                                  │                          └─▶ OpenAI-compatible (opt-in)
-                                 └── mnemosyne/  SQLite: data/logos.db
+                                 ├── praxis/     tools → policy → approval → run → audit
+                                 └── mnemosyne/  SQLite: data/logos.db (+ audit log)
 ```
 
 ## Backend (`backend/`)
@@ -31,6 +32,14 @@ Browser (React UI)  ──HTTP──▶  FastAPI (127.0.0.1:8000)
 | `api/system.py` | `/api/health`, `/api/status`, `/api/models`, `/api/settings` |
 | `api/conversations.py` | Conversation CRUD |
 | `api/chat.py` | Streaming chat, persistence of replies, cancellation |
+| `api/praxis.py` | `/api/tools`, `/api/permissions`, `/api/approvals`, `/api/audit` |
+| `security.py` | `OriginGuard`: refuses state-changing requests from other websites |
+| `praxis/tools.py` | `Tool` (name, schema, risk, runner), argument validation |
+| `praxis/files.py` | `FileSandbox`: allowed folders, resolved paths, protected files |
+| `praxis/builtin.py` | Built-in read-only tools: `current_time`, `list_directory`, `read_file` |
+| `praxis/policy.py` | `Permissions` (stored in settings), allow/ask/deny decisions |
+| `praxis/approvals.py` | `ApprovalBroker`: pending approvals, timeouts, withdrawal |
+| `praxis/agent.py` | The agent loop for a conversation turn |
 
 ### API
 
@@ -46,6 +55,10 @@ Browser (React UI)  ──HTTP──▶  FastAPI (127.0.0.1:8000)
 | `DELETE /api/conversations/{id}` | Delete (cascades to messages) |
 | `POST /api/conversations/{id}/messages` | Send a message, stream the reply (NDJSON) |
 | `POST /api/chat` | Stateless streaming chat (nothing stored); accepts `tools` and tool-call history |
+| `GET /api/tools` | Tools with risk, effective mode and whether they are offered |
+| `GET /api/permissions` · `PATCH /api/permissions` | Tools on/off, allowed folders, per-tool modes |
+| `GET /api/approvals` · `POST /api/approvals/{id}` | Pending approvals / approve or deny one |
+| `GET /api/audit?limit&before_id` | Audit log, newest first |
 
 Interactive documentation: <http://127.0.0.1:8000/docs>.
 
@@ -63,7 +76,44 @@ Interactive documentation: <http://127.0.0.1:8000/docs>.
    generating — and stores the partial reply as `cancelled`.
 7. On startup, any message still `streaming` (process killed mid-reply) becomes `interrupted`.
 
-### Tool calling (V2 stage 1 — plumbing only)
+### Praxis — controlled tool execution (V2 stage 2)
+
+Every action a model takes follows one path:
+
+```
+model asks for a tool ──▶ offered? ──▶ arguments valid? ──▶ policy: allow / ask / deny
+        ▲                                                         │ ask
+        │                                                         ▼
+        └── result stored as a `tool` message ◀── run ◀── user approves (or denies / times out)
+                         and in the append-only audit log at every outcome
+```
+
+- **Offered tools**: only when tools are enabled; file tools only once a folder is allowed;
+  tools set to *Never* are not offered at all. File tools' descriptions name the allowed
+  folders (without that, models guess paths that do not exist — found in live testing).
+- **Policy**: defaults by risk — `read` allow; `write`, `execute`, `network` ask — with
+  per-tool overrides. After a tool returns outside content (`untrusted_output`), any non-read
+  tool requires approval even if set to allow (prompt-injection guard).
+- **Sandbox**: paths are fully resolved (`..`, symlinks, junctions) and must lie inside an
+  allowed folder; `.env*`, keys, `.git`, `node_modules`, virtualenvs and database files are
+  never readable, even with approval. `read_file` reads text only, up to 64 KB.
+- **Approvals** wait in memory for up to 10 minutes; no answer = denied. If the request goes
+  away (Stop, window closed), the approval is withdrawn and audited as `cancelled`.
+- **Agent loop**: up to 8 model steps per turn; each step is its own assistant message,
+  each result a `tool` message (results capped at 24 000 characters); models that cannot
+  use tools fall back to answering without them; a reply with neither text nor tool calls
+  is reported as an error rather than shown blank.
+- **Audit log** (`audit_log` table): tool, arguments, risk, decision (`allowed`/`approved`/
+  `denied`/`blocked`), decided by (`policy`/`user`/`timeout`/`cancelled`), status, result
+  size and preview, error, duration. Database triggers forbid `UPDATE` and `DELETE`; entries
+  outlive deleted conversations.
+- **Context**: tool exchanges are sent back to the model intact; the history window never
+  starts with an orphaned tool result, and calls left unanswered are dropped.
+
+Additional stream events in conversations: `approval_required`, `approval_resolved`,
+`tool_result`, `assistant_message` (the model continues after results), `notice`.
+
+### Tool calling (V2 stage 1 — plumbing)
 
 `nous` carries tools end to end, but **nothing executes them**:
 
@@ -77,22 +127,28 @@ Interactive documentation: <http://127.0.0.1:8000/docs>.
 - Only the stateless `POST /api/chat` accepts `tools`; it streams `tool_call` events and lists
   them in `done.tool_calls`, so a client can run its own loop by sending `tool` results back.
   Validated: names `^[A-Za-z0-9_-]{1,64}$`, object schemas, unique names, at most 64 tools.
-- Conversations never offer tools. Execution, permissions, approvals and auditing are stage 2
-  (Praxis); tool messages are not yet persisted (the `messages.role` constraint still excludes `tool`).
+- Conversations run tools only through Praxis (above); `/api/chat` only reports them.
 
-### Data model (`data/logos.db`, schema v1 via `PRAGMA user_version`)
+### Data model (`data/logos.db`, schema v2 via `PRAGMA user_version`)
 
 - `conversations(id, title, provider, model, activity, created_at, updated_at)` —
   `activity` is a monotonic counter used for recency ordering (timestamps can tie on Windows).
-- `messages(id, conversation_id → conversations ON DELETE CASCADE, role, content, thinking,
-  status, provider, model, error, created_at)`
-- `settings(key, value JSON)`
+- `messages(id, conversation_id → conversations ON DELETE CASCADE, role (system/user/
+  assistant/tool), content, thinking, status, provider, model, error, tool_calls (JSON),
+  tool_call_id, tool_name, created_at)`
+- `audit_log(...)` — append-only (see Praxis); no foreign key, so it outlives conversations.
+- Migrations run in order in a transaction; before migrating an existing database it is
+  copied to `logos.v<N>-backup.db`. Fresh databases are created at v1 and migrated forward.
+- `settings(key, value JSON)` — preferences, and Praxis `permissions`.
 
 WAL journaling, foreign keys on, a short-lived connection per operation.
 
 ### Security
 
 - Binds to `127.0.0.1`; `TrustedHostMiddleware` rejects non-local `Host` headers (DNS rebinding).
+- `OriginGuard` refuses POST/PATCH/PUT/DELETE whose `Origin` is not The Logos itself (or
+  the Vite dev server), and cross-site requests without one — so another website cannot
+  approve a tool action or change permissions.
 - No CORS: the UI is same-origin; JSON bodies require `Content-Type: application/json`, so other
   websites cannot drive the API.
 - Parameterized SQL only. Model output is rendered as Markdown without raw HTML.

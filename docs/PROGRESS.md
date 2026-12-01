@@ -1,6 +1,34 @@
 # Progress
 
-## Current status: V2 stage 1 complete — tool-calling plumbing (2026-11-30)
+## Current status: V2 stage 2 complete — Praxis core (2026-11-30)
+
+**Verified accomplishments**
+- Foundations: schema v2 (tool messages, append-only audit log) with pre-migration backup;
+  Origin guard against cross-site writes. Migration rehearsed on a copy of the real database
+  (1 conversation, 20 messages): everything preserved, integrity ok.
+- Praxis: tools with risk levels and argument validation; file sandbox (allowed folders only,
+  traversal and junction escapes blocked, protected files hidden); allow/ask/deny policy with
+  untrusted-content escalation; approvals with timeout and withdrawal; audit of every outcome.
+- Agent loop in conversations (up to 8 steps), tool exchanges persisted and replayed as context.
+- Interface: tool cards with live status, approval cards (Allow once / Deny), Settings →
+  Permissions (tools on/off, allowed folders, per-tool modes) and Settings → Activity (audit).
+- Live with Ollama in the browser: `qwen3:8b` listed an allowed folder (protected `.env` hidden),
+  asked to read `reading-list.md`, waited for approval, read it after **Allow once** and answered
+  correctly; Activity showed every step. `logos-reasoning` asked to read the decoy `.env`; even
+  after approval the sandbox refused it and the model reported it could not access the file.
+- Two issues found live and fixed: models were not told the allowed folders (they guessed
+  paths); a model's unparseable tool call produced a blank reply (now explained).
+- Automated tests: **backend 174 passed** (1 skipped: symlink creation needs admin; the
+  junction test covers that escape), **frontend 30 passed**, typecheck clean.
+
+**Not verified live**: the Deny button against a real model (covered by backend and component
+tests); runs surviving a closed window (deliberately deferred).
+
+**Next implementation task — stage 3**: tools that change things (write files, run Python and
+terminal commands), each approval-gated by default. Needs the owner's decision on unsandboxed
+execution first. Remaining stage 0 items: token-aware context, model capability discovery.
+
+## V2 stage 1 complete — tool-calling plumbing (2026-11-30)
 
 **V1 capability audit** (2026-11-30): conversation persistence, model selection, streaming and
 cancellation, and the Ollama provider are implemented and verified; the OpenAI-compatible

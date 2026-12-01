@@ -16,6 +16,9 @@ provider.
 - Markdown rendering with code blocks and one-click copy
 - Settings: default model, system prompt, history window, context window, temperature
 - System status: backend, Ollama connectivity, models, active model, storage
+- **Tools, under your control**: The Logos can check the time and list and read text files in
+  folders you allow — each use follows your rules, asks first when you want it to, and is
+  recorded in an activity log you can review (Settings → Permissions / Activity)
 - Responsive layout for desktop and narrow windows
 - An opening sequence on launch — click or press any key to skip; it is not shown if
   Windows is set to reduce animations
@@ -95,6 +98,22 @@ models to that service. The interface marks such models and providers as *extern
 
 Preferences (default model, system prompt, context sizes, temperature) are edited in the
 app under **Settings** and stored in SQLite.
+
+### Tools and permissions
+
+Open **Settings → Permissions**:
+
+- **Let The Logos use tools** turns all tools on or off.
+- **Allowed folders**: file tools can only see inside folders you add here (full paths). Secrets
+  (`.env`, keys), version control, environments and databases stay hidden even inside them.
+- **Tools**: each tool's rule — *Allow*, *Ask first* (an approval card appears in the chat
+  with **Allow once** / **Deny**), or *Never*. Unanswered requests are denied after 10 minutes.
+
+**Settings → Activity** lists every tool action and decision; the log cannot be edited or deleted.
+After the model reads a file, any tool beyond reading always asks first.
+
+On first start after updating, The Logos upgrades its database and keeps a copy of the
+previous one as `data\logos.v1-backup.db`.
 
 ## Tests
 

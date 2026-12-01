@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
-import type { Message } from "../api/types";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import type { Approval, Message } from "../api/types";
 import { LogosMark } from "./icons";
 import { MessageItem } from "./MessageItem";
 
@@ -7,17 +7,38 @@ interface Props {
   conversationId: number | null;
   messages: Message[];
   loading: boolean;
+  /** This conversation is generating right now. */
+  live?: boolean;
+  approvals?: Record<string, Approval>;
+  deciding?: Record<string, boolean>;
+  onDecide?: (approval: Approval, approve: boolean) => void;
 }
 
-export function ChatView({ conversationId, messages, loading }: Props) {
+export function ChatView({ conversationId, messages, loading, live = false, approvals, deciding, onDecide }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+
+  // Tool results are shown inside the card of the call they answer, not as messages.
+  const { visible, results, continued } = useMemo(() => {
+    const results: Record<string, Message> = {};
+    const continued = new Set<number>();
+    const visible: Message[] = [];
+    messages.forEach((m, i) => {
+      if (m.role === "tool") {
+        if (m.tool_call_id) results[m.tool_call_id] = m;
+        return;
+      }
+      if (m.role === "assistant" && messages[i - 1]?.role === "tool") continued.add(m.id);
+      visible.push(m);
+    });
+    return { visible, results, continued };
+  }, [messages]);
 
   // Follow the stream while the reader is at the bottom; leave them alone if they scrolled up.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [messages]);
+  }, [messages, approvals]);
 
   useEffect(() => {
     pinned.current = true;
@@ -47,8 +68,17 @@ export function ChatView({ conversationId, messages, loading }: Props) {
         </div>
       ) : (
         <div className="mx-auto max-w-3xl space-y-7 px-4 py-8 sm:px-6" role="log" aria-live="polite">
-          {messages.map((m) => (
-            <MessageItem key={m.id} message={m} />
+          {visible.map((m) => (
+            <MessageItem
+              key={m.id}
+              message={m}
+              toolResults={results}
+              approvals={approvals}
+              deciding={deciding}
+              onDecide={onDecide}
+              live={live}
+              continued={continued.has(m.id)}
+            />
           ))}
         </div>
       )}

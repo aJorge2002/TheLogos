@@ -3,8 +3,16 @@ import type { ModelInfo, Settings, SystemStatus } from "../api/types";
 import { formatBytes, formatDuration } from "../lib/format";
 import { Dialog } from "./Dialog";
 import { RefreshIcon } from "./icons";
+import { ActivityPanel, PermissionsPanel } from "./PraxisSettings";
 
-export type SettingsTab = "preferences" | "system";
+const TAB_LABEL: Record<SettingsTab, string> = {
+  preferences: "Preferences",
+  permissions: "Permissions",
+  activity: "Activity",
+  system: "System status",
+};
+
+export type SettingsTab = "preferences" | "permissions" | "activity" | "system";
 
 interface Props {
   initialTab: SettingsTab;
@@ -23,23 +31,26 @@ export function SettingsDialog(props: Props) {
   const [tab, setTab] = useState<SettingsTab>(props.initialTab);
   return (
     <Dialog title="Settings" onClose={props.onClose} wide>
-      <div className="flex gap-1 border-b border-line px-5" role="tablist">
-        {(["preferences", "system"] as const).map((t) => (
+      <div className="flex gap-1 overflow-x-auto border-b border-line px-5" role="tablist">
+        {(["preferences", "permissions", "activity", "system"] as const).map((t) => (
           <button
             key={t}
             role="tab"
             type="button"
             aria-selected={tab === t}
             onClick={() => setTab(t)}
-            className={`-mb-px border-b px-3 py-2 text-sm capitalize ${
+            className={`-mb-px shrink-0 border-b px-3 py-2 text-sm ${
               tab === t ? "border-bronze text-ivory" : "border-transparent text-muted hover:text-parchment"
             }`}
           >
-            {t === "system" ? "System status" : "Preferences"}
+            {TAB_LABEL[t]}
           </button>
         ))}
       </div>
-      {tab === "preferences" ? <Preferences {...props} /> : <SystemPanel {...props} />}
+      {tab === "preferences" && <Preferences {...props} />}
+      {tab === "permissions" && <PermissionsPanel />}
+      {tab === "activity" && <ActivityPanel />}
+      {tab === "system" && <SystemPanel {...props} />}
     </Dialog>
   );
 }

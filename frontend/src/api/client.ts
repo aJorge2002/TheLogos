@@ -1,11 +1,16 @@
 import { readNdjson } from "./stream";
 import type {
+  Approval,
+  AuditEntry,
   Conversation,
   ConversationDetail,
   ModelsResponse,
+  Permissions,
   Settings,
   StreamEvent,
   SystemStatus,
+  ToolInfo,
+  ToolMode,
 } from "./types";
 
 /** An API failure. status 0 means the backend could not be reached at all. */
@@ -72,6 +77,22 @@ export const api = {
   deleteConversation: async (id: number) => {
     await send(`/api/conversations/${id}`, { method: "DELETE" });
   },
+
+  tools: () => json<ToolInfo[]>("/api/tools"),
+  permissions: () => json<Permissions>("/api/permissions"),
+  updatePermissions: (changes: {
+    tools_enabled?: boolean;
+    roots?: string[];
+    tool_modes?: Record<string, ToolMode | null>;
+  }) => json<Permissions>("/api/permissions", { method: "PATCH", body: JSON.stringify(changes) }),
+  approvals: () => json<Approval[]>("/api/approvals"),
+  decideApproval: (id: string, approve: boolean) =>
+    json<{ id: string; approved: boolean }>(`/api/approvals/${encodeURIComponent(id)}`, {
+      method: "POST",
+      body: JSON.stringify({ approve }),
+    }),
+  audit: (beforeId?: number, limit = 50) =>
+    json<AuditEntry[]>(`/api/audit?limit=${limit}${beforeId ? `&before_id=${beforeId}` : ""}`),
 
   /** Send a message and stream the reply. Abort the signal to stop generation. */
   async *sendMessage(
