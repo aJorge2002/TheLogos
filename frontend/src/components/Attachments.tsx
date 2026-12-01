@@ -1,5 +1,5 @@
-import { api } from "../api/client";
 import type { Attachment } from "../api/types";
+import { useFileUrl } from "./files";
 import { CloseIcon, ImageIcon } from "./icons";
 
 /** Images from the library, shown as thumbnails; other files as named chips. */
@@ -12,6 +12,7 @@ export function AttachmentList({
   size?: "small" | "large";
   onRemove?: (attachment: Attachment) => void;
 }) {
+  const fileUrl = useFileUrl();
   const images = attachments.filter((a) => a.kind === "image");
   const files = attachments.filter((a) => a.kind !== "image");
   return (
@@ -20,9 +21,9 @@ export function AttachmentList({
         <div className={`flex flex-wrap gap-2 ${size === "large" ? "" : ""}`}>
           {images.map((image) => (
             <figure key={image.id} className="group/att relative">
-              <a href={api.libraryFileUrl(image.id)} target="_blank" rel="noopener noreferrer" title={`Open ${image.name}`}>
+              <a href={fileUrl(image.id)} target="_blank" rel="noopener noreferrer" title={`Open ${image.name}`}>
                 <img
-                  src={api.libraryFileUrl(image.id)}
+                  src={fileUrl(image.id)}
                   alt={image.name}
                   loading="lazy"
                   className={`rounded-md border border-line bg-ash object-cover ${
@@ -51,7 +52,7 @@ export function AttachmentList({
             <span key={file.id} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-ash px-2 py-1 text-xs text-parchment">
               <ImageIcon size={12} className="hidden" />
               <span className="font-mono text-[0.65rem] text-bronze uppercase">{file.format}</span>
-              <a href={api.libraryFileUrl(file.id)} className="max-w-48 truncate hover:text-ivory">
+              <a href={fileUrl(file.id)} className="max-w-48 truncate hover:text-ivory">
                 {file.name}
               </a>
               {onRemove && (

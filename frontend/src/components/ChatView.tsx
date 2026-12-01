@@ -12,9 +12,11 @@ interface Props {
   approvals?: Record<string, Approval>;
   deciding?: Record<string, boolean>;
   onDecide?: (approval: Approval, approve: boolean, remember?: boolean) => void;
+  /** An incognito chat: nothing in it is saved. */
+  incognito?: boolean;
 }
 
-export function ChatView({ conversationId, messages, loading, live = false, approvals, deciding, onDecide }: Props) {
+export function ChatView({ conversationId, messages, loading, live = false, approvals, deciding, onDecide, incognito = false }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
@@ -63,7 +65,9 @@ export function ChatView({ conversationId, messages, loading, live = false, appr
           <h1 className="mt-6 font-serif text-3xl tracking-[0.3em] text-ivory">ΛΟΓΟΣ</h1>
           <p className="mt-2 text-xs tracking-[0.3em] text-muted uppercase">Reason · Wisdom · Action</p>
           <p className="mt-8 max-w-sm font-serif text-parchment/80 italic">
-            Begin a dialogue. Everything stays on this computer.
+            {incognito
+              ? "Incognito. Nothing from this chat is saved — not the messages, not your files, not the images. It is deleted when you leave it."
+              : "Begin a dialogue. Everything stays on this computer."}
           </p>
         </div>
       ) : (

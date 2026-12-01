@@ -100,6 +100,13 @@ models to that service. The interface marks such models and providers as *extern
 Preferences (default model, system prompt, context sizes, temperature) are edited in the
 app under **Settings** and stored in SQLite.
 
+### Incognito chats
+
+**Incognito chat** (under *New conversation*) keeps nothing: no history, no attachments, no
+generated images. It is deleted when you leave it, close the window or stop The Logos. Tools that
+save files to your folders are off. The audit log notes only that an action happened (which tool,
+allowed or not), never what it was about.
+
 ### Images and marketing
 
 - **Attach images** (paperclip or drag-and-drop) to any message — they are saved to the Library.

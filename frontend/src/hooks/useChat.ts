@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
-import type { Approval, Attachment, Conversation, Message, ModelInfo } from "../api/types";
+import type { Approval, Attachment, Conversation, IncognitoSession, Message, ModelInfo } from "../api/types";
 
 type MessageMap = Record<number, Message[]>;
 
@@ -40,6 +40,50 @@ export function useChat() {
   const [streaming, setStreaming] = useState<{ conversationId: number; controller: AbortController } | null>(null);
   const streamingRef = useRef(streaming);
   streamingRef.current = streaming;
+  // The incognito chat, if one is open. Only one at a time; it ends the moment the user leaves it.
+  const [incognito, setIncognito] = useState<IncognitoSession | null>(null);
+  const incognitoRef = useRef(incognito);
+  incognitoRef.current = incognito;
+
+  /** End the incognito chat: stop it if it is generating, and delete everything it made. */
+  const leaveIncognito = useCallback(() => {
+    const session = incognitoRef.current;
+    if (!session) return;
+    const cid = session.conversation.id;
+    if (streamingRef.current?.conversationId === cid) streamingRef.current.controller.abort();
+    incognitoRef.current = null;
+    setIncognito(null);
+    setMessages(({ [cid]: _gone, ...rest }) => rest);
+    setActiveId((current) => (current === cid ? null : current));
+    // A failed request leaves nothing behind for long: the server deletes idle chats and wipes
+    // all of them when it stops or starts.
+    void api.endIncognito(session.id).catch(() => undefined);
+  }, []);
+
+  // Closing or reloading the window ends it too.
+  useEffect(() => {
+    const onHide = () => {
+      const session = incognitoRef.current;
+      if (session) api.endIncognitoOnClose(session.id);
+    };
+    window.addEventListener("pagehide", onHide);
+    return () => window.removeEventListener("pagehide", onHide);
+  }, []);
+
+  const startIncognito = useCallback(async () => {
+    leaveIncognito();
+    setError(null);
+    setNotice(null);
+    try {
+      const session = await api.startIncognito();
+      incognitoRef.current = session;
+      setIncognito(session);
+      setMessages((prev) => ({ ...prev, [session.conversation.id]: [] }));
+      setActiveId(session.conversation.id);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }, [leaveIncognito]);
 
   const refreshConversations = useCallback(async () => {
     try {
@@ -62,6 +106,7 @@ export function useChat() {
   }, []);
 
   const openConversation = useCallback(async (id: number) => {
+    if (incognitoRef.current && incognitoRef.current.conversation.id !== id) leaveIncognito();
     setActiveId(id);
     setError(null);
     if (streamingRef.current?.conversationId === id) return; // live state is authoritative
@@ -78,12 +123,13 @@ export function useChat() {
     } finally {
       setLoadingId((current) => (current === id ? null : current));
     }
-  }, []);
+  }, [leaveIncognito]);
 
   const newConversation = useCallback(() => {
+    leaveIncognito();
     setActiveId(null);
     setError(null);
-  }, []);
+  }, [leaveIncognito]);
 
   const renameConversation = useCallback(async (id: number, title: string) => {
     try {
@@ -129,6 +175,7 @@ export function useChat() {
         }
       }
       const cid = conversationId;
+      const incognitoId = incognitoRef.current?.conversation.id === cid ? incognitoRef.current.id : undefined;
 
       const user = { ...placeholder(cid, "user", content), attachments: attachments.length ? attachments : null };
       const assistant = placeholder(cid, "assistant", "", model);
@@ -166,6 +213,7 @@ export function useChat() {
           cid,
           { content, model: model.name, provider: model.provider, attachments: attachments.map((a) => a.id) },
           controller.signal,
+          incognitoId,
         );
         for await (const event of stream) {
           switch (event.type) {
@@ -185,7 +233,7 @@ export function useChat() {
                 ),
               }));
               const conversation = event.conversation;
-              if (conversation) {
+              if (conversation && !incognitoId) {
                 setConversations((prev) => [conversation, ...prev.filter((c) => c.id !== conversation.id)]);
               }
               break;
@@ -305,7 +353,13 @@ export function useChat() {
     conversations,
     listState,
     activeId,
-    activeConversation: conversations.find((c) => c.id === activeId) ?? null,
+    activeConversation:
+      incognito && incognito.conversation.id === activeId
+        ? incognito.conversation
+        : (conversations.find((c) => c.id === activeId) ?? null),
+    /** The open incognito chat's id, or null. */
+    incognitoId: incognito && incognito.conversation.id === activeId ? incognito.id : null,
+    startIncognito,
     messages: activeId !== null ? (messages[activeId] ?? []) : [],
     loading: loadingId !== null && loadingId === activeId,
     error,

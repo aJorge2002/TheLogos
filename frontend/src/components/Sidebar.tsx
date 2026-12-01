@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { Conversation } from "../api/types";
 import { relativeTime } from "../lib/format";
-import { GearIcon, LibraryIcon, LogosMark, PencilIcon, PlusIcon, TrashIcon } from "./icons";
+import { GearIcon, LibraryIcon, LogosMark, MaskIcon, PencilIcon, PlusIcon, TrashIcon } from "./icons";
 import type { SettingsTab } from "./SettingsDialog";
 
 export type Health = "ok" | "degraded" | "down" | "unknown";
@@ -13,6 +13,9 @@ interface Props {
   streamingId: number | null;
   health: Health;
   onNew: () => void;
+  /** Start a chat that keeps nothing. */
+  onIncognito: () => void;
+  incognito: boolean;
   onOpen: (id: number) => void;
   onRename: (id: number, title: string) => Promise<void>;
   onDelete: (conversation: Conversation) => void;
@@ -50,6 +53,15 @@ export function Sidebar(props: Props) {
         </div>
         <button type="button" onClick={props.onNew} className="btn-ghost mt-5 w-full justify-start">
           <PlusIcon /> New conversation
+        </button>
+        <button
+          type="button"
+          onClick={props.onIncognito}
+          className={`btn-ghost mt-1.5 w-full justify-start ${props.incognito ? "border-bronze text-ivory" : ""}`}
+          aria-pressed={props.incognito}
+          title="Nothing is saved: no history, no uploads, no images"
+        >
+          <MaskIcon /> Incognito chat
         </button>
       </div>
 

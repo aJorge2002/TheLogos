@@ -21,6 +21,13 @@ function Icon({ size = 16, children, ...props }: IconProps) {
   );
 }
 
+/** Incognito: a mask. */
+export const MaskIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 9c3-2 6-2 9 0 3-2 6-2 9 0v2c0 3-2 5-4.5 5-2 0-3-1.5-4.5-3-1.5 1.5-2.5 3-4.5 3C5 16 3 14 3 11z" />
+    <path d="M7 11.5h2M15 11.5h2" />
+  </Icon>
+);
 export const PlusIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M12 5v14M5 12h14" />

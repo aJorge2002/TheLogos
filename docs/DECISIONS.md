@@ -2,6 +2,24 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Incognito chats (2026-11-30)
+
+- **Owner's request**: "an option for incognito that does not save any artifacts". Owner's choices:
+  the audit log keeps **the action without its content**; the chat ends **as soon as you leave it**.
+- **A throwaway database, Library and workspace per chat** (`data/incognito/<random>`), so the agent
+  loop, tools and image creation run unchanged and nothing reaches the real history or Library.
+  Deleted on leaving the chat, on closing the window (`sendBeacon`), after 6 idle hours, when the
+  server stops, and — for anything a crash left — when it starts.
+- **Audit entries without content**: tool, risk, decision, outcome, duration; arguments are
+  `{"incognito": true}`; no ids, results or errors. The audit log stays append-only and complete.
+- **Ids start at 1,000,000,000** so an incognito chat is never confused with a saved one (e.g. would
+  inherit its "Allow for this conversation" grants).
+- **No `write` tools in incognito** (their purpose is saving files to your folders). Code still runs,
+  in the throwaway workspace; code told to write elsewhere still asks first, as always.
+- **Files are served with `Cache-Control: no-store`** so the browser keeps no copies.
+- Limits: the files exist on disk while the chat is open (not in memory only); the model runtime
+  (Ollama) keeps no chats but may hold the conversation in memory until it unloads the model.
+
 ## Removing things from pictures (2026-11-30)
 
 - Found live: asked to "remove the bridge", a model analysed pixels with `run_python` until the step

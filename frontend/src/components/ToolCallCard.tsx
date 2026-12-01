@@ -1,6 +1,6 @@
-import { api } from "../api/client";
 import type { Approval, Message, ToolCall } from "../api/types";
 import { AttachmentList } from "./Attachments";
+import { useFileUrl } from "./files";
 import { CodeBlock } from "./Markdown";
 
 const LABELS: Record<string, { title: string; ask: string }> = {
@@ -62,6 +62,7 @@ interface Props {
 }
 
 export function ToolCallCard({ call, result, approval, deciding, live, onDecide }: Props) {
+  const fileUrl = useFileUrl();
   const label = LABELS[call.name] ?? { title: call.name, ask: `use ${call.name}` };
   const state = toolState(result, approval, live);
   const style =
@@ -101,8 +102,8 @@ export function ToolCallCard({ call, result, approval, deciding, live, onDecide 
       {references.length > 0 && (
         <div className="mt-1.5 flex gap-2">
           {references.map((id) => (
-            <a key={id} href={api.libraryFileUrl(id)} target="_blank" rel="noopener noreferrer" title={`Library item ${id}`}>
-              <img src={api.libraryFileUrl(id)} alt={`Reference image ${id}`} className="h-14 w-14 rounded border border-line object-cover" />
+            <a key={id} href={fileUrl(id)} target="_blank" rel="noopener noreferrer" title={`Library item ${id}`}>
+              <img src={fileUrl(id)} alt={`Reference image ${id}`} className="h-14 w-14 rounded border border-line object-cover" />
             </a>
           ))}
         </div>

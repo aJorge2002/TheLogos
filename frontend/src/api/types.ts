@@ -13,6 +13,12 @@ export interface Conversation {
   message_count: number;
 }
 
+/** An incognito chat: kept only until the user leaves it (see backend/incognito.py). */
+export interface IncognitoSession {
+  id: string;
+  conversation: Conversation;
+}
+
 export interface Message {
   id: number;
   conversation_id: number;

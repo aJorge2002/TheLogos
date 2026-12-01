@@ -147,10 +147,36 @@ async def send_message(
     registry: ProviderRegistry = Depends(get_registry),
 ) -> StreamingResponse:
     """Send a message; the reply (and any tool use, via Praxis) streams back as NDJSON."""
+    return await converse(
+        request,
+        body,
+        registry,
+        store=store,
+        settings_store=store,
+        conversation_id=conversation_id,
+        library=request.app.state.library,
+        workspace=request.app.state.workspace,
+        tools=request.app.state.tools,
+    )
+
+
+async def converse(
+    request: Request,
+    body: SendMessageRequest,
+    registry: ProviderRegistry,
+    *,
+    store: Any,
+    settings_store: Mnemosyne,
+    conversation_id: int,
+    library: Any,
+    workspace: Any,
+    tools: list[Any],
+) -> StreamingResponse:
+    """One conversation turn. ``store`` holds the conversation (the real database, or an incognito
+    chat's throwaway one); settings and permissions always come from ``settings_store``."""
     conversation = store.get_conversation(conversation_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail=f"Conversation {conversation_id} not found")
-    library = request.app.state.library
     attached = []
     for item_id in body.attachments:
         item = library.get(item_id)
@@ -160,7 +186,7 @@ async def send_message(
     if not body.content.strip() and not attached:
         raise HTTPException(status_code=422, detail="Message must not be blank")
 
-    settings = load_settings(store)
+    settings = load_settings(settings_store)
     provider, model = await resolve_model(registry, settings, body.provider, body.model)
 
     user_message = store.add_message(conversation_id, "user", body.content, attachments=attached or None)
@@ -171,11 +197,11 @@ async def send_message(
         conversation_id, "assistant", "", status="streaming", provider=provider.id, model=model
     )
     runtime = ToolRuntime(
-        tools=request.app.state.tools,
-        permissions=load_permissions(store),
+        tools=tools,
+        permissions=load_permissions(settings_store),
         broker=request.app.state.broker,
-        workspace=request.app.state.workspace,
-        library=request.app.state.library,
+        workspace=workspace,
+        library=library,
         images=request.app.state.images,
     )
 

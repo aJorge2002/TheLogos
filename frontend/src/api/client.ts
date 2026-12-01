@@ -8,6 +8,7 @@ import type {
   LibraryListing,
   Conversation,
   ConversationDetail,
+  IncognitoSession,
   ModelsResponse,
   Permissions,
   Settings,
@@ -109,13 +110,26 @@ export const api = {
   },
   uploadToLibrary: uploadToLibrary,
 
+  startIncognito: () => json<IncognitoSession>("/api/incognito", { method: "POST" }),
+  endIncognito: async (id: string) => {
+    await send(`/api/incognito/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+  /** For a closing window: a beacon still reaches the server while the page unloads. */
+  endIncognitoOnClose: (id: string) => navigator.sendBeacon?.(`/api/incognito/${encodeURIComponent(id)}/end`),
+  incognitoFileUrl: (id: string, itemId: number, download = false) =>
+    `/api/incognito/${encodeURIComponent(id)}/library/${itemId}/file${download ? "?download=1" : ""}`,
+
   /** Send a message and stream the reply. Abort the signal to stop generation. */
   async *sendMessage(
     conversationId: number,
     body: { content: string; model?: string; provider?: string; attachments?: number[] },
     signal: AbortSignal,
+    incognitoId?: string,
   ): AsyncGenerator<StreamEvent> {
-    const response = await send(`/api/conversations/${conversationId}/messages`, {
+    const path = incognitoId
+      ? `/api/incognito/${encodeURIComponent(incognitoId)}/messages`
+      : `/api/conversations/${conversationId}/messages`;
+    const response = await send(path, {
       method: "POST",
       body: JSON.stringify(body),
       signal,
@@ -132,10 +146,12 @@ export const api = {
 export function uploadToLibrary(
   file: File,
   onProgress?: (fraction: number) => void,
+  incognitoId?: string,
 ): Promise<{ item: LibraryItem; duplicate: boolean }> {
+  const base = incognitoId ? `/api/incognito/${encodeURIComponent(incognitoId)}/library` : "/api/library";
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open("POST", `/api/library?name=${encodeURIComponent(file.name)}`);
+    request.open("POST", `${base}?name=${encodeURIComponent(file.name)}`);
     request.setRequestHeader("Content-Type", "application/octet-stream");
     request.upload.onprogress = (event) => {
       if (event.lengthComputable) onProgress?.(event.loaded / event.total);

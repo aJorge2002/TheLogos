@@ -30,8 +30,12 @@ async def list_library(request: Request) -> dict[str, Any]:
 
 @router.post("")
 async def upload(request: Request, name: str = Query(..., min_length=1, max_length=255)) -> JSONResponse:
+    return await upload_into(request.app.state.library, name, request)
+
+
+async def upload_into(library: Any, name: str, request: Request) -> JSONResponse:
     try:
-        item, created = await request.app.state.library.add(name, request.stream())
+        item, created = await library.add(name, request.stream())
     except LibraryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
     return JSONResponse({"item": item, "duplicate": not created}, status_code=201 if created else 200)
@@ -48,7 +52,10 @@ async def get_item(item_id: int, request: Request) -> dict[str, Any]:
 @router.get("/{item_id}/file")
 async def get_file(item_id: int, request: Request, download: bool = False) -> FileResponse:
     """The stored file. Images are shown inline; everything else is a download."""
-    library = request.app.state.library
+    return serve_file(request.app.state.library, item_id, download, cache="private, max-age=3600")
+
+
+def serve_file(library: Any, item_id: int, download: bool, cache: str) -> FileResponse:
     item = library.get(item_id)
     if item is None:
         raise HTTPException(status_code=404, detail=f"Library item {item_id} not found")
@@ -61,7 +68,7 @@ async def get_file(item_id: int, request: Request, download: bool = False) -> Fi
         media_type=MEDIA_TYPES.get(item["format"], "application/octet-stream"),
         filename=item["name"],
         content_disposition_type="inline" if inline else "attachment",
-        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"},
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": cache},
     )
 
 

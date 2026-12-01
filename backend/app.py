@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import logging
 import time
+from contextlib import asynccontextmanager
+from typing import AsyncIterator
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend import __version__
-from backend.api import brand, chat, conversations, library, praxis, system
+from backend.api import brand, chat, conversations, incognito, library, praxis, system
 from backend.config import AppConfig
 from backend.errors import install_error_handlers
+from backend.incognito import IncognitoSessions
 from backend.mnemosyne import Mnemosyne
 from backend.mnemosyne.library import Library
 from backend.poiesis import ImageEngine
@@ -44,7 +47,12 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     if recovered:
         log.info("Marked %d unfinished replies from a previous run as interrupted", recovered)
 
-    app = FastAPI(title="The Logos", version=__version__, description="Reason. Wisdom. Action.")
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        yield
+        app.state.incognito.end_all()  # incognito chats never outlive the server
+
+    app = FastAPI(title="The Logos", version=__version__, description="Reason. Wisdom. Action.", lifespan=lifespan)
     app.state.config = config
     app.state.store = store
     app.state.registry = registry or build_registry(config)
@@ -55,6 +63,7 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.state.workspace = config.data_dir / "workspace"  # where run_python / run_command run
     app.state.workspace.mkdir(parents=True, exist_ok=True)
     app.state.library = Library(store, config.data_dir / "library")  # the Library of Alexandria
+    app.state.incognito = IncognitoSessions(config.data_dir / "incognito", store)  # chats that keep nothing
     app.state.images = ImageEngine(config.data_dir / "models", config.image_model, config.image_device)
 
     # Refuse state-changing requests made by other websites (CSRF protection).
@@ -66,6 +75,7 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.include_router(system.router)
     app.include_router(conversations.router)
     app.include_router(chat.router)
+    app.include_router(incognito.router)
     app.include_router(praxis.router)
     app.include_router(library.router)
     app.include_router(brand.router)

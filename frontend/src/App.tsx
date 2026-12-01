@@ -4,7 +4,8 @@ import type { Attachment, Conversation } from "./api/types";
 import { ChatView } from "./components/ChatView";
 import { Composer } from "./components/Composer";
 import { ConfirmDialog } from "./components/Dialog";
-import { CloseIcon, MenuIcon } from "./components/icons";
+import { FileUrlContext } from "./components/files";
+import { CloseIcon, MaskIcon, MenuIcon } from "./components/icons";
 import { ModelSelector } from "./components/ModelSelector";
 import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
 import { Sidebar, type Health } from "./components/Sidebar";
@@ -25,7 +26,9 @@ function readStoredModel(): string | null {
 export default function App() {
   const system = useSystem();
   const chat = useChat();
-  const [selectedModel, setSelectedModel] = useState<string | null>(readStoredModel);
+  const [selectedModel, setSelectedModel] = useState<string | null>(
+    readStoredModel,
+  );
   const [draft, setDraft] = useState("");
   const [draftAttachments, setDraftAttachments] = useState<Attachment[]>([]);
   const [attaching, setAttaching] = useState(0);
@@ -37,14 +40,21 @@ export default function App() {
   const [splash, setSplash] = useState(shouldShowSplash);
 
   const { models, settings } = system;
-  const activeModel = useMemo(() => models.find((m) => m.id === selectedModel) ?? null, [models, selectedModel]);
+  const activeModel = useMemo(
+    () => models.find((m) => m.id === selectedModel) ?? null,
+    [models, selectedModel],
+  );
 
   // Keep a valid selection: stored choice → configured default → first available.
   useEffect(() => {
     if (models.length === 0 || activeModel) return;
     const fallback =
-      models.find((m) => m.name === settings?.default_model && (!settings?.default_provider || m.provider === settings.default_provider)) ??
-      models[0];
+      models.find(
+        (m) =>
+          m.name === settings?.default_model &&
+          (!settings?.default_provider ||
+            m.provider === settings.default_provider),
+      ) ?? models[0];
     setSelectedModel(fallback.id);
   }, [models, activeModel, settings]);
 
@@ -61,7 +71,8 @@ export default function App() {
     ? `${chat.activeConversation.provider}/${chat.activeConversation.model}`
     : null;
   useEffect(() => {
-    if (conversationModel && models.some((m) => m.id === conversationModel)) setSelectedModel(conversationModel);
+    if (conversationModel && models.some((m) => m.id === conversationModel))
+      setSelectedModel(conversationModel);
     // Only when switching conversations, not on every list refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat.activeId]);
@@ -88,16 +99,41 @@ export default function App() {
         : "No model available — is Ollama running?"
       : undefined;
 
-  /** Attaching saves each file to the Library of Alexandria, then references it. */
+  // Files attached in one kind of chat do not exist in the other: an incognito chat's files live
+  // only inside it, and it cannot use the Library's.
+  const incognitoId = chat.incognitoId;
+  useEffect(() => setDraftAttachments([]), [incognitoId]);
+  const fileUrl = useMemo(
+    () =>
+      incognitoId
+        ? (id: number, download?: boolean) =>
+            api.incognitoFileUrl(incognitoId, id, download)
+        : api.libraryFileUrl,
+    [incognitoId],
+  );
+
+  /** Attaching saves each file to the Library of Alexandria (or, incognito, to the chat alone). */
   async function handleAttach(files: File[]) {
     setAttaching((n) => n + files.length);
     for (const file of files) {
       try {
-        const { item } = await api.uploadToLibrary(file);
+        const { item } = await api.uploadToLibrary(
+          file,
+          undefined,
+          incognitoId ?? undefined,
+        );
         setDraftAttachments((current) =>
           current.some((a) => a.id === item.id)
             ? current
-            : [...current, { id: item.id, name: item.name, kind: item.kind, format: item.format }],
+            : [
+                ...current,
+                {
+                  id: item.id,
+                  name: item.name,
+                  kind: item.kind,
+                  format: item.format,
+                },
+              ],
         );
       } catch (e) {
         chat.setError(e instanceof Error ? e.message : String(e));
@@ -146,6 +182,12 @@ export default function App() {
         setDrawerOpen(false);
         document.getElementById("composer")?.focus();
       }}
+      incognito={incognitoId !== null}
+      onIncognito={() => {
+        void chat.startIncognito();
+        setDrawerOpen(false);
+        document.getElementById("composer")?.focus();
+      }}
       onOpen={(id) => {
         void chat.openConversation(id);
         setDrawerOpen(false);
@@ -161,144 +203,203 @@ export default function App() {
   );
 
   return (
-    <div className="flex h-full">
-      <div className="hidden md:block">{sidebar}</div>
+    <FileUrlContext.Provider value={fileUrl}>
+      <div className="flex h-full">
+        <div className="hidden md:block">{sidebar}</div>
 
-      {drawerOpen && (
-        <div className="fixed inset-0 z-40 md:hidden">
-          <div className="absolute inset-0 bg-black/60" onClick={() => setDrawerOpen(false)} />
-          <div className="relative h-full w-72">
-            {sidebar}
+        {drawerOpen && (
+          <div className="fixed inset-0 z-40 md:hidden">
+            <div
+              className="absolute inset-0 bg-black/60"
+              onClick={() => setDrawerOpen(false)}
+            />
+            <div className="relative h-full w-72">
+              {sidebar}
+              <button
+                type="button"
+                className="icon-btn absolute top-3 -right-11 bg-ash"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="Close menu"
+              >
+                <CloseIcon />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <main className="flex min-w-0 flex-1 flex-col">
+          <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-3 sm:px-5">
             <button
               type="button"
-              className="icon-btn absolute top-3 -right-11 bg-ash"
-              onClick={() => setDrawerOpen(false)}
-              aria-label="Close menu"
+              className="icon-btn md:hidden"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open menu"
             >
-              <CloseIcon />
+              <MenuIcon size={18} />
             </button>
-          </div>
-        </div>
-      )}
+            <h2 className="flex min-w-0 flex-1 items-center gap-2 truncate font-serif text-base text-parchment">
+              {incognitoId && (
+                <MaskIcon size={18} className="shrink-0 text-bronze" />
+              )}
+              {chat.activeConversation?.title ?? "New conversation"}
+            </h2>
+            <ModelSelector
+              models={models}
+              value={selectedModel}
+              onChange={setSelectedModel}
+              loading={system.modelsLoading}
+              error={system.modelsError}
+              disabled={chat.isStreaming}
+            />
+          </header>
 
-      <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-3 sm:px-5">
-          <button type="button" className="icon-btn md:hidden" onClick={() => setDrawerOpen(true)} aria-label="Open menu">
-            <MenuIcon size={18} />
-          </button>
-          <h2 className="min-w-0 flex-1 truncate font-serif text-base text-parchment">
-            {chat.activeConversation?.title ?? "New conversation"}
-          </h2>
-          <ModelSelector
-            models={models}
-            value={selectedModel}
-            onChange={setSelectedModel}
-            loading={system.modelsLoading}
-            error={system.modelsError}
-            disabled={chat.isStreaming}
+          {incognitoId && (
+            <div
+              role="note"
+              className="border-b border-bronze/30 bg-bronze/10 px-5 py-2 text-sm text-parchment"
+            >
+              Incognito — nothing is saved. This chat, your attachments and any
+              images it makes are deleted when you leave it.
+            </div>
+          )}
+
+          {system.backendDown && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 border-b border-terracotta/40 bg-terracotta/10 px-5 py-2 text-sm text-terracotta"
+            >
+              <span>
+                The Logos backend is unreachable. Start it with start.ps1, then
+                retry.
+              </span>
+              <button
+                type="button"
+                className="btn-ghost py-1"
+                onClick={() => void system.refreshAll()}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+          {!system.backendDown && system.modelsError && (
+            <div
+              role="alert"
+              className="border-b border-amber/40 bg-amber/10 px-5 py-2 text-sm text-amber"
+            >
+              {system.modelsError}
+            </div>
+          )}
+
+          <ChatView
+            incognito={incognitoId !== null}
+            conversationId={chat.activeId}
+            messages={chat.messages}
+            loading={chat.loading}
+            live={
+              chat.streamingId !== null && chat.streamingId === chat.activeId
+            }
+            approvals={chat.approvals}
+            deciding={chat.deciding}
+            onDecide={chat.decide}
           />
-        </header>
 
-        {system.backendDown && (
-          <div role="alert" className="flex items-center justify-between gap-3 border-b border-terracotta/40 bg-terracotta/10 px-5 py-2 text-sm text-terracotta">
-            <span>The Logos backend is unreachable. Start it with start.ps1, then retry.</span>
-            <button type="button" className="btn-ghost py-1" onClick={() => void system.refreshAll()}>
-              Retry
-            </button>
-          </div>
-        )}
-        {!system.backendDown && system.modelsError && (
-          <div role="alert" className="border-b border-amber/40 bg-amber/10 px-5 py-2 text-sm text-amber">
-            {system.modelsError}
-          </div>
-        )}
-
-        <ChatView
-          conversationId={chat.activeId}
-          messages={chat.messages}
-          loading={chat.loading}
-          live={chat.streamingId !== null && chat.streamingId === chat.activeId}
-          approvals={chat.approvals}
-          deciding={chat.deciding}
-          onDecide={chat.decide}
-        />
-
-        {chat.notice && (
-          <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
-            <div role="status" className="mb-2 flex items-start justify-between gap-3 rounded-md border border-line bg-ash px-3 py-2 text-sm text-parchment">
-              <span>{chat.notice}</span>
-              <button type="button" className="shrink-0 text-muted hover:text-ivory" onClick={() => chat.setNotice(null)} aria-label="Dismiss notice">
-                <CloseIcon size={14} />
-              </button>
+          {chat.notice && (
+            <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
+              <div
+                role="status"
+                className="mb-2 flex items-start justify-between gap-3 rounded-md border border-line bg-ash px-3 py-2 text-sm text-parchment"
+              >
+                <span>{chat.notice}</span>
+                <button
+                  type="button"
+                  className="shrink-0 text-muted hover:text-ivory"
+                  onClick={() => chat.setNotice(null)}
+                  aria-label="Dismiss notice"
+                >
+                  <CloseIcon size={14} />
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {chat.error && (
-          <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
-            <div role="alert" className="mb-2 flex items-start justify-between gap-3 rounded-md border border-terracotta/50 bg-terracotta/10 px-3 py-2 text-sm text-terracotta">
-              <span>{chat.error}</span>
-              <button type="button" className="shrink-0 text-terracotta/80 hover:text-terracotta" onClick={() => chat.setError(null)} aria-label="Dismiss error">
-                <CloseIcon size={14} />
-              </button>
+          {chat.error && (
+            <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
+              <div
+                role="alert"
+                className="mb-2 flex items-start justify-between gap-3 rounded-md border border-terracotta/50 bg-terracotta/10 px-3 py-2 text-sm text-terracotta"
+              >
+                <span>{chat.error}</span>
+                <button
+                  type="button"
+                  className="shrink-0 text-terracotta/80 hover:text-terracotta"
+                  onClick={() => chat.setError(null)}
+                  aria-label="Dismiss error"
+                >
+                  <CloseIcon size={14} />
+                </button>
+              </div>
             </div>
-          </div>
+          )}
+
+          <Composer
+            value={draft}
+            onChange={setDraft}
+            onSend={handleSend}
+            onStop={chat.stop}
+            streaming={chat.isStreaming}
+            disabled={!!disabledReason}
+            disabledReason={disabledReason}
+            attachments={draftAttachments}
+            onAttach={(files) => void handleAttach(files)}
+            onRemoveAttachment={(a) =>
+              setDraftAttachments((current) =>
+                current.filter((x) => x.id !== a.id),
+              )
+            }
+            attaching={attaching}
+          />
+        </main>
+
+        {settingsTab && (
+          <SettingsDialog
+            initialTab={settingsTab}
+            settings={settings}
+            models={models}
+            modelsError={system.modelsError}
+            status={system.status}
+            backendDown={system.backendDown}
+            activeModel={activeModel}
+            onSave={system.saveSettings}
+            onRefresh={system.refreshAll}
+            onClose={() => setSettingsTab(null)}
+          />
         )}
 
-        <Composer
-          value={draft}
-          onChange={setDraft}
-          onSend={handleSend}
-          onStop={chat.stop}
-          streaming={chat.isStreaming}
-          disabled={!!disabledReason}
-          disabledReason={disabledReason}
-          attachments={draftAttachments}
-          onAttach={(files) => void handleAttach(files)}
-          onRemoveAttachment={(a) => setDraftAttachments((current) => current.filter((x) => x.id !== a.id))}
-          attaching={attaching}
-        />
-      </main>
+        {pendingDelete && (
+          <ConfirmDialog
+            title="Delete conversation"
+            message={
+              <>
+                “{pendingDelete.title}” and its {pendingDelete.message_count}{" "}
+                messages will be permanently deleted. This cannot be undone.
+              </>
+            }
+            confirmLabel="Delete permanently"
+            busy={deleting}
+            onConfirm={confirmDelete}
+            onCancel={() => setPendingDelete(null)}
+          />
+        )}
 
-      {settingsTab && (
-        <SettingsDialog
-          initialTab={settingsTab}
-          settings={settings}
-          models={models}
-          modelsError={system.modelsError}
-          status={system.status}
-          backendDown={system.backendDown}
-          activeModel={activeModel}
-          onSave={system.saveSettings}
-          onRefresh={system.refreshAll}
-          onClose={() => setSettingsTab(null)}
-        />
-      )}
-
-      {pendingDelete && (
-        <ConfirmDialog
-          title="Delete conversation"
-          message={
-            <>
-              “{pendingDelete.title}” and its {pendingDelete.message_count} messages will be permanently deleted. This
-              cannot be undone.
-            </>
-          }
-          confirmLabel="Delete permanently"
-          busy={deleting}
-          onConfirm={confirmDelete}
-          onCancel={() => setPendingDelete(null)}
-        />
-      )}
-
-      {splash && (
-        <Splash
-          onDone={() => {
-            markSplashSeen();
-            setSplash(false);
-          }}
-        />
-      )}
-    </div>
+        {splash && (
+          <Splash
+            onDone={() => {
+              markSplashSeen();
+              setSplash(false);
+            }}
+          />
+        )}
+      </div>
+    </FileUrlContext.Provider>
   );
 }

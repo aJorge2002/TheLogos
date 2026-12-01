@@ -10,7 +10,8 @@ Guidance for anyone (human or AI agent) working on The Logos.
   - `nous/` intelligence providers (Ollama, OpenAI-compatible), context management
   - `praxis/` tool execution: tools, file sandbox, policy, safeguards, approvals, agent loop
   - `poiesis/` making things: image engine (OpenVINO GenAI), generate_image, brand kit, compose_marketing
-  - `api/` HTTP routers (system, conversations, chat, praxis) · `security.py` cross-origin guard
+  - `api/` HTTP routers (system, conversations, chat, incognito, praxis, library, brand) · `security.py` cross-origin guard
+  - `incognito.py` incognito chats: a throwaway database/Library/workspace per chat, content-free audit
   - `tests/` pytest suite
 - `frontend/` — React + TypeScript + Vite + Tailwind CSS. Built to `frontend/dist`, which the backend serves.
 - `docs/` — architecture, roadmap, progress, decisions.
