@@ -12,6 +12,13 @@ def make_client(config, *providers):
     return TestClient(create_app(config, ProviderRegistry(list(providers))), base_url="http://127.0.0.1")
 
 
+def test_health_reports_when_the_server_started(client):
+    import time
+
+    started = client.get("/api/health").json()["started_at"]
+    assert time.time() - 60 < started <= time.time()
+
+
 def test_health_is_independent_of_providers(config):
     down = FakeProvider(list_error=ProviderUnavailable("Cannot reach Ollama"))
     with make_client(config, down) as client:

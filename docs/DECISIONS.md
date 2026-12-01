@@ -2,6 +2,14 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Launcher restarts an outdated server (2026-11-30)
+
+- **`/api/health` reports `started_at`**; `start.ps1` compares it with the newest modification
+  time of `backend/**/*.py`, `frontend/src`, `pyproject.toml` and `uv.lock`. If the code is newer
+  (or the server is too old to report it), the launcher stops that server (the process on the port
+  and its uv/python launchers) and starts the current one. Reason: an icon click after an update
+  reopened a server still running old code, so new endpoints returned 404/405 ("Method Not Allowed").
+
 ## Images and marketing — Poiesis (2026-12-01)
 
 - **Owner's approval of a four-step plan**: images everywhere → local engine → image creation

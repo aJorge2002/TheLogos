@@ -119,11 +119,46 @@ Write-Host "  THE LOGOS" -ForegroundColor White
 Write-Host "  Reason. Wisdom. Action." -ForegroundColor DarkYellow
 Write-Host ""
 
-# Already running? Just open it.
-if (Test-Url "$AppUrl/api/health") {
-    Write-Ok "The Logos is already running at $AppUrl"
-    Open-Logos
-    exit 0
+function Get-CodeChangedAt {
+    # Newest modification time (Unix seconds) of anything the running server depends on.
+    $files = @(Get-ChildItem -Path (Join-Path $Root 'backend') -Recurse -File -Include *.py -ErrorAction SilentlyContinue)
+    $files += @(Get-ChildItem -Path (Join-Path $Root 'frontend\src') -Recurse -File -ErrorAction SilentlyContinue)
+    $files += @('pyproject.toml', 'uv.lock', 'frontend\index.html') |
+        ForEach-Object { Get-Item (Join-Path $Root $_) -ErrorAction SilentlyContinue }
+    $newest = ($files | Where-Object { $_ } | Measure-Object -Property LastWriteTimeUtc -Maximum).Maximum
+    if (-not $newest) { return 0 }
+    return ([DateTimeOffset]$newest).ToUnixTimeSeconds()
+}
+
+function Stop-LogosServer {
+    # Stop the process listening on our port together with the uv / python launchers above it.
+    $listener = Get-NetTCPConnection -LocalPort ([int]$Port) -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $listener) { return }
+    $top = Get-CimInstance Win32_Process -Filter "ProcessId = $($listener.OwningProcess)"
+    while ($top) {
+        $parent = Get-CimInstance Win32_Process -Filter "ProcessId = $($top.ParentProcessId)" -ErrorAction SilentlyContinue
+        if ($parent -and $parent.Name -in @('python.exe', 'uv.exe')) { $top = $parent } else { break }
+    }
+    & taskkill /PID $top.ProcessId /T /F 2>&1 | Out-Null
+    for ($i = 0; $i -lt 40; $i++) {
+        if (-not (Get-NetTCPConnection -LocalPort ([int]$Port) -State Listen -ErrorAction SilentlyContinue)) { return }
+        Start-Sleep -Milliseconds 250
+    }
+}
+
+# Already running? Open it, unless The Logos was updated after that server started.
+$running = $null
+try { $running = Invoke-RestMethod -Uri "$AppUrl/api/health" -TimeoutSec 3 -UseBasicParsing } catch { $running = $null }
+if ($running -and $running.status -eq 'ok' -and $running.version) {
+    $startedAt = 0
+    if ($running.PSObject.Properties.Name -contains 'started_at') { $startedAt = [double]$running.started_at }
+    if ($startedAt -ge (Get-CodeChangedAt)) {
+        Write-Ok "The Logos is already running at $AppUrl"
+        Open-Logos
+        exit 0
+    }
+    Write-Step "The Logos was updated since its server started; restarting the server"
+    Stop-LogosServer
 }
 
 # --- Prerequisites ---------------------------------------------------------

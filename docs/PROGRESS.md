@@ -3,6 +3,8 @@
 ## Current status: Images and marketing complete (2026-12-01)
 
 **Verified accomplishments**
+- Launcher fix (2026-11-30): the icon restarts a server older than the code (live: the stale V1 server
+  was replaced, the database migrated v1 → v4 with backups).
 - Images in the Library (PNG/JPG/WebP, fonts), attachments and drag-and-drop in chat, images shown
   inline (uploads, charts from code, generated images), vision models receive images.
 - Local image generation on the GPU: from a description, from a reference image, editing a region.

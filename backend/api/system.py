@@ -26,9 +26,9 @@ router = APIRouter(prefix="/api", tags=["system"])
 
 
 @router.get("/health", response_model=HealthResponse)
-async def health() -> HealthResponse:
+async def health(request: Request) -> HealthResponse:
     """Backend liveness. Provider connectivity is reported by /api/status."""
-    return HealthResponse(status="ok", version=__version__)
+    return HealthResponse(status="ok", version=__version__, started_at=request.app.state.started_wall)
 
 
 async def _probe(provider: Provider) -> tuple[list[ModelInfo] | None, ProviderError | None]:

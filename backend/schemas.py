@@ -21,6 +21,9 @@ class ErrorResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     version: str
+    # When this server process started (Unix time). The launcher compares it with the code's
+    # modification times to restart a server that is older than the code it should be running.
+    started_at: float
 
 
 class ModelOut(BaseModel):

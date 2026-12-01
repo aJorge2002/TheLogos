@@ -44,7 +44,8 @@ The icon plays the opening sequence directly on your desktop (a frameless splash
 natively by `assets\splash.ps1`) while the server starts in a minimized window titled
 *The Logos server*; as the splash fades, The Logos opens in its own app window (Microsoft
 Edge app mode: no tabs or address bar). Click the splash or press any key to dismiss it.
-If The Logos is already running, the icon plays the splash and opens the window again. To stop The Logos, close the
+If The Logos is already running, the icon plays the splash and opens the window again; if The Logos was
+updated since that server started, the icon restarts the server first. To stop The Logos, close the
 *The Logos server* window; closing the app window alone leaves the server running.
 
 To pin it to the taskbar: right-click the desktop icon → **Show more options** → **Pin to taskbar**.
