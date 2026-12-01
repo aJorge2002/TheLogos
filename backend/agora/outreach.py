@@ -25,7 +25,9 @@ MAX_WORDS = 150
 MAX_FOLLOW_UP_WORDS = 100
 OPT_OUT = "Reply 'no thanks' and I won't contact you again."
 STYLE_QUERY = "Human-written outreach emails for PB Automations"
-_PRESSURE = re.compile(r"\b(urgent|act now|limited time|only today|last chance|don't miss|hurry|expires?|guarantee[ds]?)\b", re.I)
+_PRESSURE = re.compile(r"\b(act now|limited time|only today|last chance|don't miss|hurry|expires?|guarantee[ds]?|before it's too late)\b", re.I)
+# "urgent" can be a service's name ("Urgent electrical support") in the body, but never in a subject line.
+_PRESSURE_SUBJECT = re.compile(r"\b(urgent|important|final notice|re:|fwd?:)", re.I)
 _PLACEHOLDER = re.compile(r"\[Add [^\]]+\]")
 
 
@@ -58,8 +60,13 @@ def make_validator(name: str, limit: int):
             raise ValueError(f"the body must be at most {limit} words (it has {words(body)})")
         if re.search(r"\[[^\]]{1,40}\]", subject + " " + body):  # seen live: "Hi [First Name],"
             raise ValueError("no [placeholders]: if the contact's name is unknown, greet them generally (e.g. 'Hi there,')")
-        if _PRESSURE.search(subject + " " + body):
-            raise ValueError("no pressure or false urgency (urgent, limited time, last chance, guarantees …)")
+        pressure = [m.group(0) for m in _PRESSURE.finditer(subject + " " + body)] + [m.group(0) for m in _PRESSURE_SUBJECT.finditer(subject)]
+        if pressure:
+            raise ValueError(
+                "no pressure, false urgency or misleading subject — remove: " + ", ".join(f"'{w}'" for w in dict.fromkeys(pressure))
+            )
+        if re.search(r"\b(directory|directories|walked past|drove past|google maps|yelp)\b", body, re.I):
+            raise ValueError("do not say how or where you found them; say only that you could not find a website for them")
         if OPT_OUT.lower()[:20] in body.lower() or "postal address" in body.lower():
             raise ValueError("leave the signature and footer out; they are added automatically")
         first = name.split()[0].lower().strip("&,.")
@@ -109,8 +116,10 @@ def email_prompt(prospect: dict[str, Any], site: dict[str, Any] | None, profile:
         f"- Body: at most {MAX_WORDS} words. Short, human, plain, no hype, no false urgency.",
         "- Mention one specific thing about their business or trade, say the site is already built and the preview is attached,",
         "  state the offer, and end with one clear call to action (e.g. reply to see it live).",
-        "- Do not invent facts about them (no reviews, years, awards) and do not make promises about results.",
-        "- Do NOT add a signature block, address or unsubscribe line — they are added automatically. End with the sign-off name only.",
+        "- Open with the one fact we can stand behind: we could not find a website for them. Do not say how or where you",
+        "  found them (no 'local directories', 'I walked past'), and do not invent facts about them (reviews, years, awards).",
+        "- No promises about results. End with a short closing such as 'Thanks,' and NO name or signature: the signature,",
+        "  address and unsubscribe line are added automatically.",
         "",
         'Reply with JSON only: {"subject": "...", "body": "..."}',
     ]
@@ -135,7 +144,8 @@ def follow_up_prompt(prospect: dict[str, Any], previous: dict[str, Any] | None, 
         "",
         "Rules:",
         f"- Subject at most {MAX_SUBJECT} characters (e.g. 'Re:' is not allowed: be honest). Body at most {MAX_FOLLOW_UP_WORDS} words.",
-        "- Polite, no pressure, no false urgency; one easy call to action. No signature block or unsubscribe line (added automatically).",
+        "- Polite, no pressure, no false urgency; one easy call to action. End with 'Thanks,' and no name: the signature and",
+        "  unsubscribe line are added automatically.",
         "",
         'Reply with JSON only: {"subject": "...", "body": "..."}',
     ]

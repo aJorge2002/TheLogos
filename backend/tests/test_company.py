@@ -57,7 +57,7 @@ COPY = {
 }
 EMAIL = {
     "subject": "A website for Crumb & Co",
-    "body": "Hi there,\n\nI walked past Crumb & Co and noticed you don't have a website, so I built one — the preview is attached. "
+    "body": "Hi there,\n\nI couldn't find a website for Crumb & Co, so I built one — the preview is attached. "
     "If you like it, I can put it online for you. Would you like to see it live?\n\nAdrian",
 }
 
@@ -297,7 +297,8 @@ def test_build_from_a_name_makes_a_site_and_hands_off_to_outreach(app, company, 
         assert photo.width == 1600 and photo.format == "JPEG"
     assert len(app.state.images.requests) == 4
     assert app.state.images.requests[0].size == "banner"
-    assert "bakery business" in app.state.images.requests[1].prompt and "Daily bread" in app.state.images.requests[1].prompt
+    assert "bakery: daily bread" in app.state.images.requests[1].prompt and "website" not in app.state.images.requests[1].prompt
+    assert "user interface" in app.state.images.requests[1].negative_prompt
     record = json.loads((folder / "site.json").read_text(encoding="utf-8"))
     assert record["theme"] == "editorial" and record["category"] == "bakery"
     assert any("assumed 'bakery'" in note for note in record["assumptions"])
@@ -410,6 +411,13 @@ def test_outreach_draft_rules(app, company, provider):
     child = company.orders.list(department="outreach")[0]
     failed = run(company, child["id"])
     assert failed["status"] == "failed" and "not usable" in failed["error"]
+    assert "'act now'" in failed["error"]
+    make = outreach.make_validator("Bright Spark Electrical", 150)
+    assert make({"subject": "A website for Bright Spark", "body": "Hi Bright Spark, the site covers Urgent Electrical Support."})
+    with pytest.raises(ValueError, match="how or where"):
+        make({"subject": "A website for Bright Spark", "body": "I saw Bright Spark in local directories."})
+    with pytest.raises(ValueError, match="'Urgent'"):
+        make({"subject": "Urgent: Bright Spark website", "body": "Hi Bright Spark"})
 
 
 # --- the owner's side of Outreach ------------------------------------------------------------------

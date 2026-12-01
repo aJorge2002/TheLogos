@@ -36,6 +36,10 @@ log = logging.getLogger("logos.agora.web_studio")
 
 PHOTO_SLOTS = ("hero", "service1", "service2", "service3")
 PHOTO_MAX_WIDTH = 1600
+PHOTO_NEGATIVE = (
+    "text, letters, words, logo, signage, website, web page, user interface, screenshot, banner, menu bar, watermark, "
+    "blurry, low quality, distorted, deformed, extra fingers, bad anatomy"
+)
 SITE_FILES = ("index.html", "images", "preview.png", "preview-mobile.png", "site.json", "README.txt")
 EDGE_CANDIDATES = (
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -56,7 +60,7 @@ _INVENTED = [
     (re.compile(r"\b(licen[cs]ed|certified|accredited|insured|registered|qualified)\b", re.I), "licences or certifications"),
     (re.compile(r"\+?\d[\d\s().-]{7,}\d"), "a phone number"),
     (re.compile(r"\b(guarantee|guaranteed|24/7|same[- ]day|free (quote|estimate|delivery|consultation)s?)\b", re.I), "promises about service terms"),
-    (re.compile(r"\b(deliver|delivers|delivered|delivering|delivery|deliveries|opening hours|open (daily|every|from|until)|family[- ](run|owned)|our (team|staff) of|permanent home|new location|emergenc(y|ies)|call[- ]outs?|responds? (promptly|quickly|fast))\b", re.I), "details about how they operate"),
+    (re.compile(r"\b(deliver|delivers|delivered|delivering|delivery|deliveries|opening hours|open (daily|every|from|until)|family[- ](run|owned)|our (team|staff) of|permanent home|new location|locally[- ]sourced|local (ingredients|producers|suppliers|farms?)|organic|eco[- ]friendly|sustainab(le|ly|ility)|emergenc(y|ies)|call[- ]outs?|responds? (promptly|quickly|fast))\b", re.I), "details about how they operate"),
     (re.compile(r"(#1\b|\bnumber one\b|\bbest in (town|the area|the city|the region)\b|\b(market|industry)[- ]leading\b)", re.I), "rankings"),
 ]
 
@@ -424,13 +428,13 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
             if slot in photos and (folder / photos[slot]).is_file():
                 continue
             company.progress(order, f"Photos {i + 1} of {len(PHOTO_SLOTS)}")
-            subject = "the business" if slot == "hero" else content["services"][i - 1]["title"]
-            prompt = (
-                f"Photograph for the website of a {category} business, showing {subject}: {content['image_prompts'][i]}. "
-                "Realistic professional photograph, natural light, high detail, no text, no logos"
-            )
+            subject = category if slot == "hero" else f"{category}: {content['services'][i - 1]['title'].lower()}"
+            # Seen live: "a photograph for a website" makes the model paint a web page with fake text.
+            prompt = f"Realistic photograph, {subject}. {content['image_prompts'][i]}. Natural light, high detail, real-world scene"
             try:
-                generated = await engine.generate(ImageRequest(prompt=prompt, size="banner" if slot == "hero" else "landscape", quality="standard"))
+                generated = await engine.generate(
+                    ImageRequest(prompt=prompt, negative_prompt=PHOTO_NEGATIVE, size="banner" if slot == "hero" else "landscape", quality="standard")
+                )
             except Exception as exc:
                 raise DepartmentError(f"Photo {i + 1} could not be made: {exc}") from None
             relative = f"images/{slot}.jpg"
