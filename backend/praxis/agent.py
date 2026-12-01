@@ -82,6 +82,13 @@ class ToolRuntime:
                     else f" Allowed folders: {'; '.join(roots)}. Use full paths."
                 )
                 spec = ToolSpec(spec.name, spec.description + where, spec.parameters)
+            elif tool.name == "compose_marketing" and self.library is not None:
+                from backend.poiesis.brand import load_brand
+
+                brand = load_brand(self.library.store)
+                if brand.name or brand.tagline:
+                    about = f" The brand is '{brand.name}'" + (f", tagline '{brand.tagline}'" if brand.tagline else "") + "."
+                    spec = ToolSpec(spec.name, spec.description + about, spec.parameters)
             elif tool.risk == "execute" and roots:
                 # Code runs in the workspace; relative paths would miss the user's files.
                 where = f" The user's allowed folders are {'; '.join(roots)} — use full paths to work with their files."

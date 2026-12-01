@@ -154,9 +154,13 @@ async def library_catalog(arguments: dict[str, Any], context: ToolContext) -> st
 
 
 def default_tools() -> list[Tool]:
-    from backend.poiesis.tools import image_tools  # Poiesis builds on Praxis
+    from backend.poiesis.tools import image_tools, marketing_tools  # Poiesis builds on Praxis
 
-    return image_tools() + [
+    return _builtin_tools() + image_tools() + marketing_tools()
+
+
+def _builtin_tools() -> list[Tool]:
+    return [
         Tool(
             name="current_time",
             description="Get the current local date, time, weekday and time zone.",

@@ -254,3 +254,28 @@ export interface LibraryListing {
   formats: string[];
   folder: string;
 }
+
+// --- The brand kit (marketing) ------------------------------------------------------------
+
+export interface FontChoice {
+  library_id: number | null;
+  system_file: string | null;
+}
+
+export interface Brand {
+  name: string;
+  tagline: string;
+  primary: string;
+  secondary: string;
+  accent: string;
+  text: string;
+  heading_font: FontChoice;
+  body_font: FontChoice;
+  logo: number | null;
+}
+
+export interface BrandFonts {
+  system: { file: string; family: string; style: string }[];
+  library: { library_id: number; name: string; family: string; style: string }[];
+  formats: Record<string, string>;
+}

@@ -113,3 +113,109 @@ def image_tools() -> list[Tool]:
             timeout_s=300,
         ),
     ]
+
+
+# --- compose_marketing ------------------------------------------------------------------------
+
+
+async def compose_marketing(arguments: dict[str, Any], context: ToolContext) -> ToolResult:
+    import anyio
+    from PIL import Image
+
+    from backend.poiesis.brand import load_brand
+    from backend.poiesis.compose import FORMATS, LAYOUTS, Copy, compose
+
+    if context.library is None:
+        raise ToolError("The library is not available")
+    base_path = _reference(context, arguments["image"])
+    fmt = arguments.get("format", "instagram_post")
+    layout = arguments.get("layout", "bottom")
+    if fmt not in FORMATS:
+        raise ToolError(f"format must be one of: {', '.join(FORMATS)}")
+    if layout not in LAYOUTS:
+        raise ToolError(f"layout must be one of: {', '.join(LAYOUTS)}")
+    copy = Copy(
+        headline=arguments["headline"].strip(),
+        subline=(arguments.get("subline") or "").strip(),
+        call_to_action=(arguments.get("call_to_action") or "").strip(),
+    )
+    if not copy.headline:
+        raise ToolError("headline must not be empty")
+    if len(copy.headline) > 120 or len(copy.subline) > 240 or len(copy.call_to_action) > 40:
+        raise ToolError("Keep it short: headline ≤ 120, subline ≤ 240, call_to_action ≤ 40 characters")
+
+    brand = load_brand(context.library.store)
+    logo_path = None
+    if arguments.get("include_logo", True) and brand.logo is not None:
+        logo_item = context.library.get(brand.logo)
+        if logo_item is not None and logo_item["kind"] == "image":
+            logo_path = context.library.path_of(logo_item)
+
+    def render() -> Path:
+        with Image.open(base_path) as base:
+            logo = Image.open(logo_path) if logo_path else None
+            try:
+                result = compose(base, fmt, copy, brand, layout=layout, logo=logo, library=context.library)
+            finally:
+                if logo is not None:
+                    logo.close()
+        folder = Path(tempfile.mkdtemp())
+        path = folder / f"{fmt.replace('_', '-')}-{_file_name(copy.headline)}"
+        result.save(path, "PNG")
+        return path
+
+    path = await anyio.to_thread.run_sync(render)
+    try:
+        meta = {
+            "tool": "compose_marketing",
+            "format": fmt,
+            "size": "×".join(str(v) for v in FORMATS[fmt]),
+            "headline": copy.headline,
+            "subline": copy.subline,
+            "call_to_action": copy.call_to_action,
+            "layout": layout,
+            "base_image": arguments["image"],
+            "logo": brand.logo if logo_path else None,
+            "brand": brand.name or None,
+        }
+        item = context.library.add_generated(path, path.name, {k: v for k, v in meta.items() if v not in (None, "")})
+    finally:
+        path.unlink(missing_ok=True)
+        path.parent.rmdir()
+    return ToolResult(
+        f"Composed a {fmt} image ({meta['size']}) with the exact text and saved it to the Library as item "
+        f"{item['id']} ('{item['name']}'). It is shown to the user.",
+        [context.library.attachment(item)],
+    )
+
+
+def marketing_tools() -> list[Tool]:
+    from backend.poiesis.compose import FORMATS, LAYOUTS
+
+    return [
+        Tool(
+            name="compose_marketing",
+            description=(
+                "Turn a library image into a finished marketing image: the exact headline, optional subline "
+                "and call-to-action button typeset in the brand's fonts and colours, the brand logo placed, "
+                "cropped to the platform's size. Use this for any words on an image; never put text in "
+                "generate_image prompts. Typical flow: generate_image (no text), then compose_marketing."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "image": {"type": "integer", "description": "Library id of the picture to use"},
+                    "headline": {"type": "string", "description": "Main text, exactly as it should appear"},
+                    "subline": {"type": "string", "description": "Smaller supporting text (optional)"},
+                    "call_to_action": {"type": "string", "description": "Button text such as Shop now (optional)"},
+                    "format": {"type": "string", "enum": list(FORMATS), "description": "Platform size (default instagram_post)"},
+                    "layout": {"type": "string", "enum": list(LAYOUTS), "description": "Where the text goes (default bottom)"},
+                    "include_logo": {"type": "boolean", "description": "Place the brand logo (default true, if one is set)"},
+                },
+                "required": ["image", "headline"],
+            },
+            risk="create",
+            run=compose_marketing,
+            timeout_s=60,
+        ),
+    ]

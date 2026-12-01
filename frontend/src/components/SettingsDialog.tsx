@@ -3,18 +3,20 @@ import type { ModelInfo, Settings, SystemStatus } from "../api/types";
 import { formatBytes, formatDuration } from "../lib/format";
 import { Dialog } from "./Dialog";
 import { RefreshIcon } from "./icons";
+import { BrandPanel } from "./BrandPanel";
 import { LibraryPanel } from "./LibraryPanel";
 import { ActivityPanel, PermissionsPanel } from "./PraxisSettings";
 
 const TAB_LABEL: Record<SettingsTab, string> = {
   preferences: "Preferences",
   library: "Library of Alexandria",
+  brand: "Brand",
   permissions: "Permissions",
   activity: "Activity",
   system: "System status",
 };
 
-export type SettingsTab = "preferences" | "library" | "permissions" | "activity" | "system";
+export type SettingsTab = "preferences" | "library" | "brand" | "permissions" | "activity" | "system";
 
 interface Props {
   initialTab: SettingsTab;
@@ -34,7 +36,7 @@ export function SettingsDialog(props: Props) {
   return (
     <Dialog title="Settings" onClose={props.onClose} wide>
       <div className="flex gap-1 overflow-x-auto border-b border-line px-5" role="tablist">
-        {(["preferences", "library", "permissions", "activity", "system"] as const).map((t) => (
+        {(["preferences", "library", "brand", "permissions", "activity", "system"] as const).map((t) => (
           <button
             key={t}
             role="tab"
@@ -51,6 +53,7 @@ export function SettingsDialog(props: Props) {
       </div>
       {tab === "preferences" && <Preferences {...props} />}
       {tab === "library" && <LibraryPanel />}
+      {tab === "brand" && <BrandPanel />}
       {tab === "permissions" && <PermissionsPanel />}
       {tab === "activity" && <ActivityPanel />}
       {tab === "system" && <SystemPanel {...props} />}

@@ -51,7 +51,7 @@ def test_allowed_tool_runs_and_the_model_continues(client, provider, app, notes)
     assert result["status"] == "ok"
     assert "stoics.md" in result["message"]["content"]
     assert events[-1]["message"]["content"] == "You have stoics.md."
-    assert events[0]["tools"] == ["current_time", "list_directory", "read_file", "library_catalog", "write_file", "run_python", "run_command"]
+    assert events[0]["tools"] == ["current_time", "list_directory", "read_file", "library_catalog", "write_file", "run_python", "run_command", "compose_marketing"]
 
     # The second model call saw the tool exchange.
     second = provider.calls[1]["messages"]

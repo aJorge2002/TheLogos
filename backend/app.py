@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend import __version__
-from backend.api import chat, conversations, library, praxis, system
+from backend.api import brand, chat, conversations, library, praxis, system
 from backend.config import AppConfig
 from backend.errors import install_error_handlers
 from backend.mnemosyne import Mnemosyne
@@ -67,6 +67,7 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.include_router(chat.router)
     app.include_router(praxis.router)
     app.include_router(library.router)
+    app.include_router(brand.router)
 
     dist = config.frontend_dist
     if dist is not None and (dist / "index.html").is_file():

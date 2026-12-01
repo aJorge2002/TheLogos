@@ -2,6 +2,8 @@ import { readNdjson } from "./stream";
 import type {
   Approval,
   AuditEntry,
+  Brand,
+  BrandFonts,
   LibraryItem,
   LibraryListing,
   Conversation,
@@ -96,6 +98,9 @@ export const api = {
   audit: (beforeId?: number, limit = 50) =>
     json<AuditEntry[]>(`/api/audit?limit=${limit}${beforeId ? `&before_id=${beforeId}` : ""}`),
 
+  brand: () => json<Brand>("/api/brand"),
+  saveBrand: (brand: Brand) => json<Brand>("/api/brand", { method: "PUT", body: JSON.stringify(brand) }),
+  brandFonts: () => json<BrandFonts>("/api/brand/fonts"),
   library: () => json<LibraryListing>("/api/library"),
   libraryItem: (id: number) => json<LibraryItem>(`/api/library/${id}`),
   libraryFileUrl: (id: number, download = false) => `/api/library/${id}/file${download ? "?download=1" : ""}`,
