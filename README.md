@@ -105,7 +105,10 @@ app under **Settings** and stored in SQLite.
 Run `.\phone-access.ps1` once: it creates a passcode, allows The Logos through the Windows
 Firewall on **private (home) networks only** (asks for administrator approval), and shows the
 address to open on your phone, e.g. `http://192.168.1.24:8000`. Click The Logos icon to restart
-it. The phone asks for the passcode once and remembers it for 30 days; this PC never needs it.
+it. Easiest: on this PC open **Settings → System status → Phone → Show QR code** and scan it
+with the phone's camera. The phone opens The Logos already signed in (the code works once, for
+5 minutes). Otherwise the phone asks for the passcode once and remembers it for 30 days; this PC
+never needs it.
 Five wrong passcodes lock a device out for 15 minutes. The PC must be on and The Logos running.
 Use it only on a home Wi-Fi you trust (the connection is plain HTTP). `.\phone-access.ps1 -Off`
 turns it off; `-NewPasscode` signs every device out.

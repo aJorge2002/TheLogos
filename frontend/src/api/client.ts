@@ -11,6 +11,8 @@ import type {
   IncognitoSession,
   ModelsResponse,
   Permissions,
+  PhonePairLink,
+  PhoneStatus,
   Settings,
   StreamEvent,
   SystemStatus,
@@ -109,6 +111,9 @@ export const api = {
     await send(`/api/library/${id}`, { method: "DELETE" });
   },
   uploadToLibrary: uploadToLibrary,
+
+  phone: () => json<PhoneStatus>("/api/phone"),
+  pairPhone: () => json<PhonePairLink>("/api/phone/pair", { method: "POST" }),
 
   startIncognito: () => json<IncognitoSession>("/api/incognito", { method: "POST" }),
   endIncognito: async (id: string) => {

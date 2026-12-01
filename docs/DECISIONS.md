@@ -21,6 +21,21 @@ Each entry: decision — reason. Newest first within each group.
   environment (deleted with the 46 GB of originals); compiled cache rebuilt on first use.
 - Qwen-Image (20B) skipped: minutes per image here, and its strength (text) is done by typesetting.
 
+## Phone QR code: scan to connect and sign in (2026-12-01)
+
+- **Owner's request**: easier to connect a phone; a QR code from the app, which also signs the
+  phone in (chosen over a code that only holds the address).
+- Settings → System status → Phone → *Show QR code* calls `POST /api/phone/pair`, which answers
+  only to this PC (loopback) and only when phone access is on. The code holds
+  `http://<this PC>/phone-login?pair=<128-bit code>`: it works once, for 5 minutes, at most 5
+  outstanding. The passcode itself is never in the code. Nothing is on screen until asked for.
+- The link answers with a small page that sets the usual 30-day cookie and moves on to `/` by meta
+  refresh, not a redirect: a camera app's link may not count as a same-site navigation, and the
+  cookie is SameSite=Strict.
+- QR images are made on the server by `segno` (pure Python, no dependencies). Turning phone access
+  on still needs `phone-access.ps1` (firewall changes need administrator approval).
+- Design: `docs/superpowers/specs/2026-12-01-phone-qr-design.md`.
+
 ## Phone access on the home Wi-Fi (2026-11-30)
 
 - **Owner's request**: use The Logos from a phone on the same Wi-Fi. Off by default.

@@ -5,6 +5,7 @@ import { Dialog } from "./Dialog";
 import { RefreshIcon } from "./icons";
 import { BrandPanel } from "./BrandPanel";
 import { LibraryPanel } from "./LibraryPanel";
+import { PhonePanel } from "./PhonePanel";
 import { ActivityPanel, PermissionsPanel } from "./PraxisSettings";
 
 const TAB_LABEL: Record<SettingsTab, string> = {
@@ -274,6 +275,10 @@ function SystemPanel({ status, backendDown, models, modelsError, activeModel, on
             <Row label="Uptime">{formatDuration(status.backend.uptime_seconds)}</Row>
           </>
         )}
+      </Section>
+
+      <Section title="Phone">
+        <PhonePanel />
       </Section>
 
       <Section title="Providers">

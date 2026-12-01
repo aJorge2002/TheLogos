@@ -126,6 +126,8 @@ Write-Host "  Phone access is ON. Click The Logos icon to restart it, then on yo
 foreach ($address in $addresses) { Write-Host "      http://${address}:$Port" -ForegroundColor Cyan }
 Write-Host "  Passcode: $passcode" -ForegroundColor Cyan
 Write-Host ""
+Write-Host "  Easier: in The Logos on this PC, open Settings > System status > Phone > Show QR code," -ForegroundColor White
+Write-Host "  and scan it with the phone's camera (signs the phone in, no typing)." -ForegroundColor White
 Write-Host "  The phone asks for the passcode once and remembers it for 30 days." -ForegroundColor DarkGray
 Write-Host "  Your PC's address can change when the router restarts; The Logos's window shows the current one." -ForegroundColor DarkGray
 Write-Host "  New passcode: .\phone-access.ps1 -NewPasscode    Turn off: .\phone-access.ps1 -Off" -ForegroundColor DarkGray

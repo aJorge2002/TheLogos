@@ -12,11 +12,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend import __version__
-from backend.api import brand, chat, conversations, incognito, library, praxis, system
+from backend.api import brand, chat, conversations, incognito, library, phone, praxis, system
 from backend.config import AppConfig
 from backend.errors import install_error_handlers
 from backend.incognito import IncognitoSessions
-from backend.phone import PhoneGate, lan_addresses
+from backend.phone import PhoneGate, PhonePairing, lan_addresses
 from backend.mnemosyne import Mnemosyne
 from backend.mnemosyne.library import Library
 from backend.poiesis import ImageEngine
@@ -70,11 +70,14 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     )
 
     hosts = config.allowed_hosts
+    app.state.phone = None  # phone access: {"addresses", "pairing"} when on
     if config.phone_access:
         # Other devices on the home network reach this computer by its own private address(es),
-        # and must enter the passcode (this computer itself never has to).
-        hosts = hosts + tuple(a for a in lan_addresses() if a not in hosts)
-        app.add_middleware(PhoneGate, passcode=config.phone_passcode)
+        # and must enter the passcode or scan a QR code (this computer itself never has to).
+        addresses = lan_addresses()
+        hosts = hosts + tuple(a for a in addresses if a not in hosts)
+        app.state.phone = {"addresses": addresses, "pairing": PhonePairing()}
+        app.add_middleware(PhoneGate, passcode=config.phone_passcode, pairing=app.state.phone["pairing"])
     # Refuse state-changing requests made by other websites (CSRF protection).
     app.add_middleware(OriginGuard, hosts=hosts, ports=(config.port, DEV_SERVER_PORT))
     # Reject requests whose Host header is not this computer (DNS-rebinding protection).
@@ -88,6 +91,7 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.include_router(praxis.router)
     app.include_router(library.router)
     app.include_router(brand.router)
+    app.include_router(phone.router)
 
     dist = config.frontend_dist
     if dist is not None and (dist / "index.html").is_file():

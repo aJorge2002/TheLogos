@@ -181,3 +181,14 @@ class ChatRequest(BaseModel):
         if duplicates:
             raise ValueError(f"Duplicate tool name: {', '.join(duplicates)}")
         return value
+
+
+class PhoneStatus(BaseModel):
+    enabled: bool  # phone access is on (phone-access.ps1)
+    this_computer: bool  # the request comes from the computer running The Logos
+
+
+class PhonePairLink(BaseModel):
+    url: str  # one-time sign-in link for a phone on the home network
+    qr: str  # the link as a QR code (SVG data URI)
+    expires_in: int  # seconds

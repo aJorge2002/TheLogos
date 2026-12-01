@@ -5,6 +5,9 @@
 **Verified accomplishments**
 - Image quality (2026-12-01): Z-Image Turbo creates (39 s, high 97 s), Juggernaut edits; real-GPU
   test passes (create on Z-Image, edit on Juggernaut, outside the edit untouched).
+- Phone QR code (2026-12-01): live test server, this PC over its Wi-Fi address as the phone — the
+  QR link (`http://192.168.1.24:…/phone-login?pair=…`) signed it in; a second scan was refused;
+  a signed-in phone cannot make codes (403). Settings → System status → Phone shows it.
 - Phone access (2026-11-30): verified over the Wi-Fi address with a test server — no passcode:
   login page / 401; passcode: the app; this PC: no passcode.
 - Incognito chats (2026-11-30): live in the browser — a chat with `qwen3:8b` lived only in its

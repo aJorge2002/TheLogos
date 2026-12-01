@@ -287,3 +287,15 @@ export interface BrandFonts {
   library: { library_id: number; name: string; family: string; style: string }[];
   formats: Record<string, string>;
 }
+
+/** Phone access (backend/api/phone.py). */
+export interface PhoneStatus {
+  enabled: boolean;
+  this_computer: boolean;
+}
+
+export interface PhonePairLink {
+  url: string;
+  qr: string; // SVG data URI
+  expires_in: number; // seconds
+}

@@ -7,7 +7,9 @@ Off by default (``LOGOS_PHONE_ACCESS=1`` and ``LOGOS_PHONE_PASSCODE`` in ``.env`
 - every request that does not come from this computer itself needs the passcode, asked once on
   a small login page and then remembered for 30 days by an HttpOnly, SameSite=Strict cookie
   (an HMAC of the passcode: changing the passcode signs every device out);
-- repeated wrong passcodes lock logins out (per device, and for everyone after many failures).
+- repeated wrong passcodes lock logins out (per device, and for everyone after many failures);
+- instead of the passcode, a phone can scan a QR code shown on this computer (Settings → System
+  status): a one-time sign-in link that expires after five minutes (``PhonePairing``).
 
 Plain HTTP: Wi-Fi encryption keeps outsiders out, but devices on the same network could read the
 traffic. For a trusted home network only.
@@ -20,9 +22,10 @@ import hmac
 import html
 import ipaddress
 import json
+import secrets
 import socket
 import time
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlencode
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -32,6 +35,8 @@ COOKIE_MAX_AGE = 30 * 24 * 3600
 DEVICE_ATTEMPTS, DEVICE_LOCKOUT_S = 5, 15 * 60
 TOTAL_ATTEMPTS, TOTAL_LOCKOUT_S = 20, 3600
 LOOPBACK = {"127.0.0.1", "::1"}
+PAIR_LIFETIME_S = 5 * 60
+PAIR_OUTSTANDING = 5
 
 
 def is_private_lan(address: str) -> bool:
@@ -43,8 +48,9 @@ def is_private_lan(address: str) -> bool:
 
 
 def lan_addresses() -> list[str]:
-    """This computer's addresses on private (home) networks."""
+    """This computer's addresses on private (home) networks, the one it reaches the network by first."""
     found: set[str] = set()
+    route = ""
     try:
         found.update(socket.gethostbyname_ex(socket.gethostname())[2])
     except OSError:
@@ -53,24 +59,50 @@ def lan_addresses() -> list[str]:
         # The address used to reach the local network. A UDP "connect" sends nothing.
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
             probe.connect(("10.255.255.255", 1))
-            found.add(probe.getsockname()[0])
+            route = probe.getsockname()[0]
+            found.add(route)
     except OSError:
         pass
-    return sorted(a for a in found if is_private_lan(a))
+    return sorted((a for a in found if is_private_lan(a)), key=lambda a: (a != route, a))
 
 
 def _token(passcode: str) -> str:
     return hmac.new(passcode.encode("utf-8"), b"logos-phone-v1", hashlib.sha256).hexdigest()
 
 
+class PhonePairing:
+    """One-time sign-in codes for the QR code: each works once, for a few minutes."""
+
+    def __init__(self) -> None:
+        self.codes: dict[str, float] = {}  # code -> when it expires
+
+    def new(self) -> str:
+        now = time.time()
+        self.codes = {c: t for c, t in self.codes.items() if t > now}
+        while len(self.codes) >= PAIR_OUTSTANDING:
+            self.codes.pop(min(self.codes, key=self.codes.__getitem__))
+        code = secrets.token_urlsafe(16)
+        self.codes[code] = now + PAIR_LIFETIME_S
+        return code
+
+    def redeem(self, code: str) -> bool:
+        expires = self.codes.pop(code, None)
+        return expires is not None and expires > time.time()
+
+    @staticmethod
+    def path(code: str) -> str:
+        return f"{LOGIN_PATH}?{urlencode({'pair': code})}"
+
+
 class PhoneGate:
     # Failed attempts by device address (and "*" for all devices): wrong guesses lock out.
     failures: dict[str, list[float]] = {}
 
-    def __init__(self, app: ASGIApp, *, passcode: str) -> None:
+    def __init__(self, app: ASGIApp, *, passcode: str, pairing: PhonePairing | None = None) -> None:
         self.app = app
         self.passcode = passcode
         self.token = _token(passcode)
+        self.pairing = pairing or PhonePairing()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         client = (scope.get("client") or ("", 0))[0]
@@ -95,6 +127,9 @@ class PhoneGate:
                         return True
         return False
 
+    def _cookie(self) -> bytes:
+        return f"{COOKIE}={self.token}; Max-Age={COOKIE_MAX_AGE}; Path=/; HttpOnly; SameSite=Strict".encode()
+
     def _locked(self, client: str) -> bool:
         now = time.time()
         for key, window, limit in ((client, DEVICE_LOCKOUT_S, DEVICE_ATTEMPTS), ("*", TOTAL_LOCKOUT_S, TOTAL_ATTEMPTS)):
@@ -106,7 +141,17 @@ class PhoneGate:
 
     async def _login(self, scope: Scope, receive: Receive, send: Send, client: str) -> None:
         if scope["method"] != "POST":
-            await _respond(send, 200, _page(), "text/html; charset=utf-8", PAGE_HEADERS)
+            code = (parse_qs(scope.get("query_string", b"").decode("latin-1")).get("pair") or [""])[0]
+            if not code:
+                await _respond(send, 200, _page(), "text/html; charset=utf-8", PAGE_HEADERS)
+            elif self.pairing.redeem(code):
+                # A page that moves on by itself, not a redirect: the camera app opened this link, and a
+                # SameSite=Strict cookie is only sure to be sent on a navigation the site itself starts.
+                headers = [*PAGE_HEADERS, (b"set-cookie", self._cookie())]
+                await _respond(send, 200, CONNECTED_PAGE, "text/html; charset=utf-8", headers)
+            else:
+                message = "That QR code has expired or was already used. Enter the passcode, or show a new code on the computer."
+                await _respond(send, 200, _page(message), "text/html; charset=utf-8", PAGE_HEADERS)
             return
         if self._locked(client):
             await _respond(send, 429, _page("Too many wrong passcodes. Try again in 15 minutes."), "text/html; charset=utf-8", PAGE_HEADERS)
@@ -122,8 +167,7 @@ class PhoneGate:
         entered = (parse_qs(body.decode("utf-8", "replace")).get("passcode") or [""])[0].strip()
         if hmac.compare_digest(_token(entered), self.token):
             self.failures.pop(client, None)
-            cookie = f"{COOKIE}={self.token}; Max-Age={COOKIE_MAX_AGE}; Path=/; HttpOnly; SameSite=Strict"
-            await _respond(send, 303, "", "text/plain", [(b"location", b"/"), (b"set-cookie", cookie.encode())])
+            await _respond(send, 303, "", "text/plain", [(b"location", b"/"), (b"set-cookie", self._cookie())])
             return
         now = time.time()
         self.failures.setdefault(client, []).append(now)
@@ -148,6 +192,15 @@ async def _respond(send: Send, status: int, body: str, content_type: str, header
         }
     )
     await send({"type": "http.response.body", "body": data})
+
+
+CONNECTED_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="1;url=/"><meta name="theme-color" content="#111111"><title>The Logos</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#111;color:#e8e2d4;font-family:Georgia,serif;text-align:center}
+h1{letter-spacing:.3em;font-weight:400;font-size:1.6rem}a{color:#b49b6a;font:1rem system-ui,sans-serif}</style></head><body>
+<div><h1>THE LOGOS</h1><p>This phone is connected.</p><p><a href="/">Open The Logos</a></p></div>
+</body></html>"""
 
 
 def _page(error: str | None = None) -> str:
