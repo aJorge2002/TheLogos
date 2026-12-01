@@ -15,7 +15,7 @@ interface Props {
   /** Pending approvals, keyed by tool call id. */
   approvals?: Record<string, Approval>;
   deciding?: Record<string, boolean>;
-  onDecide?: (approval: Approval, approve: boolean) => void;
+  onDecide?: (approval: Approval, approve: boolean, remember?: boolean) => void;
   /** This conversation is generating right now. */
   live?: boolean;
   /** Continues the previous reply after tool results: no header. */

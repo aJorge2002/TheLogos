@@ -15,13 +15,13 @@ execution → audit log.
 | 0 | Foundations: schema v2 ✅, Origin/CSRF checks ✅; token-aware context, model capability discovery, runs decoupled from HTTP (deferred to stage 6) | Partly done |
 | 1 | Tool-calling plumbing in Nous and `/api/chat` | ✅ Done |
 | 2 | Praxis core: registry, policy, approvals, audit log, agent loop, UI; read-only tools first | ✅ Done |
-| 3 | Write/execute tools: file write, Python, terminal (approval-gated), opt-in web fetch | Next |
-| 4 | Knowledge: embeddings, ingestion jobs, hybrid FTS5 + vector search, RAG with citations, approved memories | Planned |
+| 3 | Write/execute tools: file write, Python, terminal — Allow with safeguards (web fetch deferred) | ✅ Done |
+| 4 | Knowledge: embeddings, ingestion jobs, hybrid FTS5 + vector search, RAG with citations, approved memories | Next |
 | 5 | Obsidian: vault indexing, read tools, approved writes to a `Logos/` folder | Planned |
 | 6 | Planning: structured plans, plan approval, resumable step runner, roles | Planned |
 
 Decisions awaiting approval: vector dependency (`sqlite-vec`), embedding model download,
-unsandboxed vs sandboxed code execution, Obsidian vault path and write access, web access.
+Obsidian vault path and write access, web access. (Code execution: decided — Allow with safeguards.)
 
 ## V1.x — Hardening and polish (candidates)
 

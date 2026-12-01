@@ -86,10 +86,10 @@ export const api = {
     tool_modes?: Record<string, ToolMode | null>;
   }) => json<Permissions>("/api/permissions", { method: "PATCH", body: JSON.stringify(changes) }),
   approvals: () => json<Approval[]>("/api/approvals"),
-  decideApproval: (id: string, approve: boolean) =>
-    json<{ id: string; approved: boolean }>(`/api/approvals/${encodeURIComponent(id)}`, {
+  decideApproval: (id: string, approve: boolean, remember = false) =>
+    json<{ id: string; approved: boolean; remembered: boolean }>(`/api/approvals/${encodeURIComponent(id)}`, {
       method: "POST",
-      body: JSON.stringify({ approve }),
+      body: JSON.stringify({ approve, remember }),
     }),
   audit: (beforeId?: number, limit = 50) =>
     json<AuditEntry[]>(`/api/audit?limit=${limit}${beforeId ? `&before_id=${beforeId}` : ""}`),

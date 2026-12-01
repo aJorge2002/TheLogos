@@ -32,6 +32,7 @@ const approval: Approval = {
   reason: "Your permission settings ask first",
   tool_call_id: "c1",
   conversation_id: 1,
+  kind: "rule",
   created_at: "",
   expires_at: "",
 };
@@ -48,6 +49,42 @@ describe("ToolCallCard", () => {
       [approval, true],
       [approval, false],
     ]);
+  });
+
+  it("offers Allow for this conversation for rule approvals", () => {
+    const onDecide = vi.fn();
+    render(<ToolCallCard call={call} approval={approval} live onDecide={onDecide} />);
+    fireEvent.click(screen.getByRole("button", { name: "Allow for this conversation" }));
+    expect(onDecide).toHaveBeenCalledWith(approval, true, true);
+  });
+
+  it("shows the code of a script and explains safeguard approvals", () => {
+    const script = { id: "c2", name: "run_python", arguments: { code: "import os\nos.remove('notes.txt')" } };
+    const danger: Approval = {
+      ...approval,
+      id: "ap2",
+      tool: "run_python",
+      tool_call_id: "c2",
+      risk: "execute",
+      kind: "danger",
+      reason: "Safeguard: this deletes or moves files",
+      arguments: script.arguments,
+    };
+    render(<ToolCallCard call={script} approval={danger} live onDecide={() => {}} />);
+    expect(screen.getByText("Allow The Logos to run this Python script?")).toBeTruthy();
+    expect(screen.getByText(/os\.remove\('notes\.txt'\)/)).toBeTruthy();
+    expect(screen.getByText("python")).toBeTruthy();
+    expect(screen.getByText("Safeguard: this deletes or moves files")).toBeTruthy();
+    // A safeguard approval can only be given once, never for the whole conversation.
+    expect(screen.queryByRole("button", { name: "Allow for this conversation" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Allow once" })).toBeTruthy();
+  });
+
+  it("shows what write_file would write", () => {
+    const write = { id: "c3", name: "write_file", arguments: { path: "essay.md", content: "# On virtue", mode: "create" } };
+    render(<ToolCallCard call={write} live={false} />);
+    expect(screen.getByText("essay.md")).toBeTruthy();
+    expect(screen.getByText("# On virtue")).toBeTruthy();
   });
 
   it("disables the buttons while a decision is being sent", () => {

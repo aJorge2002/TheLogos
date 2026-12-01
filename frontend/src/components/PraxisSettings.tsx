@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import type { AuditEntry, Permissions, ToolInfo, ToolMode } from "../api/types";
 import { relativeTime } from "../lib/format";
+import { ConfirmDialog } from "./Dialog";
 import { CloseIcon, RefreshIcon } from "./icons";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -16,6 +17,7 @@ export function PermissionsPanel() {
   const [folder, setFolder] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [confirmAllow, setConfirmAllow] = useState<ToolInfo | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -139,11 +141,14 @@ export function PermissionsPanel() {
                   value={overridden ? tool.mode : "default"}
                   disabled={saving}
                   aria-label={`Permission for ${tool.name}`}
-                  onChange={(e) =>
-                    void save({
-                      tool_modes: { [tool.name]: e.target.value === "default" ? null : (e.target.value as ToolMode) },
-                    })
-                  }
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value === "allow" && tool.risk !== "read") {
+                      setConfirmAllow(tool); // a deliberate choice: confirm first
+                      return;
+                    }
+                    void save({ tool_modes: { [tool.name]: value === "default" ? null : (value as ToolMode) } });
+                  }}
                 >
                   <option value="default">Default ({MODE_LABEL[RISK_DEFAULT[tool.risk] ?? "ask"]})</option>
                   <option value="allow">Allow</option>
@@ -154,11 +159,51 @@ export function PermissionsPanel() {
             );
           })}
         </ul>
-        <p className="text-xs text-muted">
-          After the model reads a file, anything beyond reading always asks first — file contents could be trying to
-          steer it.
-        </p>
+        <div className="space-y-1 rounded-md border border-line bg-obsidian/60 px-3 py-2 text-xs text-muted">
+          <p className="text-parchment">Safeguards — these always ask, even for tools set to Allow:</p>
+          <ul className="list-disc space-y-0.5 pl-4">
+            <li>Deleting, moving or overwriting files; disks, the registry, shutting down, stopping programs.</li>
+            <li>Network access, starting other programs or shells, and hidden or generated code.</li>
+            <li>Anything beyond reading after the model has read a file — its contents could be steering it.</li>
+          </ul>
+          <p>Safeguards catch the usual ways of doing these things; they are a tripwire, not a sandbox.</p>
+        </div>
+        {permissions.workspace && (
+          <p className="text-xs text-muted">
+            Python and commands run in <span className="font-mono break-all text-parchment">{permissions.workspace}</span>,
+            stop after 60 seconds, and cannot see your API keys.
+          </p>
+        )}
       </section>
+
+      {confirmAllow && (
+        <ConfirmDialog
+          title={`Allow ${confirmAllow.name} without asking?`}
+          message={
+            confirmAllow.risk === "execute" ? (
+              <>
+                <code className="font-mono">{confirmAllow.name}</code> will run code the model writes on this computer,
+                with your permissions, without showing it to you first. There is no sandbox. The safeguards still stop
+                deleting, overwriting, network access and other risky actions for your approval — but they recognise
+                the usual ways of doing those things, not every way. Every run is recorded under Activity.
+              </>
+            ) : (
+              <>
+                <code className="font-mono">{confirmAllow.name}</code> will change files in your allowed folders without
+                asking first. Replacing an existing file or creating a script still asks. Every change is recorded
+                under Activity.
+              </>
+            )
+          }
+          confirmLabel="Allow without asking"
+          onCancel={() => setConfirmAllow(null)}
+          onConfirm={() => {
+            const tool = confirmAllow;
+            setConfirmAllow(null);
+            void save({ tool_modes: { [tool.name]: "allow" } });
+          }}
+        />
+      )}
 
       {error && (
         <p role="alert" className="text-sm text-terracotta">
@@ -177,7 +222,13 @@ const DECISION_STYLE: Record<AuditEntry["decision"], string> = {
 };
 
 function describeDecision(entry: AuditEntry): string {
-  const by = { policy: "by your rules", user: "by you", timeout: "no answer in time", cancelled: "stopped" }[entry.decided_by];
+  const by = {
+    policy: "by your rules",
+    user: "by you",
+    conversation: "for this conversation",
+    timeout: "no answer in time",
+    cancelled: "stopped",
+  }[entry.decided_by];
   return `${entry.decision[0].toUpperCase()}${entry.decision.slice(1)} ${by}`;
 }
 

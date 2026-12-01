@@ -11,7 +11,7 @@ interface Props {
   live?: boolean;
   approvals?: Record<string, Approval>;
   deciding?: Record<string, boolean>;
-  onDecide?: (approval: Approval, approve: boolean) => void;
+  onDecide?: (approval: Approval, approve: boolean, remember?: boolean) => void;
 }
 
 export function ChatView({ conversationId, messages, loading, live = false, approvals, deciding, onDecide }: Props) {

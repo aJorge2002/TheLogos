@@ -8,7 +8,8 @@ Guidance for anyone (human or AI agent) working on The Logos.
   - `app.py` application factory · `main.py` entry point · `config.py` environment configuration
   - `mnemosyne/` SQLite memory (conversations, messages, settings)
   - `nous/` intelligence providers (Ollama, OpenAI-compatible), context management
-  - `api/` HTTP routers (system, conversations, chat)
+  - `praxis/` tool execution: tools, file sandbox, policy, safeguards, approvals, agent loop
+  - `api/` HTTP routers (system, conversations, chat, praxis) · `security.py` cross-origin guard
   - `tests/` pytest suite
 - `frontend/` — React + TypeScript + Vite + Tailwind CSS. Built to `frontend/dist`, which the backend serves.
 - `docs/` — architecture, roadmap, progress, decisions.
@@ -27,6 +28,9 @@ Guidance for anyone (human or AI agent) working on The Logos.
 - Errors are JSON with `detail` and `status` fields (plus `code` for provider errors).
 - Chat replies stream as NDJSON events (`start`, `thinking`, `delta`, `done`, `error`).
 - Destructive operations (e.g. deleting a conversation) require explicit user confirmation in the UI.
+- Every model action goes through Praxis (registry → policy → approval → run → audit). Never add a
+  tool that bypasses it; safeguards (`praxis/safeguards.py`) must keep asking even when a tool is allowed.
+- The audit log is append-only (database triggers); never weaken that.
 
 ## Workflow
 

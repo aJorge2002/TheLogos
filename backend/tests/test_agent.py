@@ -133,6 +133,16 @@ def test_model_is_told_which_folders_it_may_use(client, provider, app, notes):
     assert str(notes.resolve()) not in specs["current_time"].description
 
 
+def test_code_tools_are_told_where_things_are(client, provider, app, notes):
+    # Found live: run_command used './reading-list.md', which points into the workspace.
+    allow_folder(app, notes)
+    send(client, "hi")
+    specs = {spec.name: spec for spec in provider.calls[-1]["tools"]}
+    for name in ("run_python", "run_command"):
+        assert str(notes.resolve()) in specs[name].description
+        assert "full paths" in specs[name].description
+
+
 def test_not_found_errors_point_to_the_allowed_folders(client, provider, app, notes):
     allow_folder(app, notes)
     provider.script = [

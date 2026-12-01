@@ -108,6 +108,8 @@ export interface Approval {
   reason: string;
   tool_call_id: string;
   conversation_id: number | null;
+  /** Why it asks: your rule, a safeguard (destructive action), or untrusted content read earlier. */
+  kind: "rule" | "danger" | "untrusted";
   created_at: string;
   expires_at: string;
 }
@@ -125,6 +127,8 @@ export interface Permissions {
   tools_enabled: boolean;
   roots: string[];
   tool_modes: Record<string, ToolMode>;
+  /** Read-only: the folder where run_python and run_command run. */
+  workspace?: string;
 }
 
 export interface AuditEntry {
@@ -136,7 +140,7 @@ export interface AuditEntry {
   risk: Risk | null;
   arguments: Record<string, unknown>;
   decision: "allowed" | "approved" | "denied" | "blocked";
-  decided_by: "policy" | "user" | "timeout" | "cancelled";
+  decided_by: "policy" | "user" | "conversation" | "timeout" | "cancelled";
   status: "ok" | "error" | "skipped";
   result_preview: string | null;
   result_size: number | null;

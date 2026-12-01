@@ -77,6 +77,10 @@ class ToolRuntime:
                     else f" Allowed folders: {'; '.join(roots)}. Use full paths."
                 )
                 spec = ToolSpec(spec.name, spec.description + where, spec.parameters)
+            elif tool.risk == "execute" and roots:
+                # Code runs in the workspace; relative paths would miss the user's files.
+                where = f" The user's allowed folders are {'; '.join(roots)} — use full paths to work with their files."
+                spec = ToolSpec(spec.name, spec.description + where, spec.parameters)
             specs.append(spec)
         return specs or None
 

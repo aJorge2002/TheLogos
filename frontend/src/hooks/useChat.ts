@@ -283,10 +283,10 @@ export function useChat() {
   );
 
   /** Answer an approval request shown in the chat. */
-  const decide = useCallback(async (approval: Approval, approve: boolean) => {
+  const decide = useCallback(async (approval: Approval, approve: boolean, remember = false) => {
     setDeciding((prev) => ({ ...prev, [approval.id]: true }));
     try {
-      await api.decideApproval(approval.id, approve);
+      await api.decideApproval(approval.id, approve, remember);
     } catch (e) {
       setApprovals((prev) =>
         Object.fromEntries(Object.entries(prev).filter(([, a]) => a.id !== approval.id)),

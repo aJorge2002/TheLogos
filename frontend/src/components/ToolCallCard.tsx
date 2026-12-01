@@ -1,10 +1,23 @@
 import type { Approval, Message, ToolCall } from "../api/types";
+import { CodeBlock } from "./Markdown";
 
 const LABELS: Record<string, { title: string; ask: string }> = {
   current_time: { title: "Check the time", ask: "check the date and time" },
   list_directory: { title: "List a folder", ask: "list this folder" },
   read_file: { title: "Read a file", ask: "read this file" },
+  write_file: { title: "Write a file", ask: "write this file" },
+  run_python: { title: "Run Python", ask: "run this Python script" },
+  run_command: { title: "Run a command", ask: "run this PowerShell command" },
 };
+
+/** Arguments shown as a code block rather than inline. */
+const CODE_ARGUMENTS: Record<string, { name: string; language: string }> = {
+  run_python: { name: "code", language: "python" },
+  run_command: { name: "command", language: "powershell" },
+  write_file: { name: "content", language: "text" },
+};
+
+const PREVIEW_CHARS = 4000;
 
 export type ToolState = "awaiting" | "running" | "done" | "failed" | "denied" | "not-run";
 
@@ -40,19 +53,22 @@ interface Props {
   approval?: Approval;
   deciding?: boolean;
   live: boolean;
-  onDecide?: (approval: Approval, approve: boolean) => void;
+  onDecide?: (approval: Approval, approve: boolean, remember?: boolean) => void;
 }
 
 export function ToolCallCard({ call, result, approval, deciding, live, onDecide }: Props) {
   const label = LABELS[call.name] ?? { title: call.name, ask: `use ${call.name}` };
   const state = toolState(result, approval, live);
   const style = STATE_STYLE[state];
-  const args = Object.entries(call.arguments ?? {});
+  const code = CODE_ARGUMENTS[call.name];
+  const args = Object.entries(call.arguments ?? {}).filter(([name]) => name !== code?.name);
+  const codeText = code ? call.arguments?.[code.name] : undefined;
+  const safeguard = approval && approval.kind !== "rule";
 
   return (
     <div
       className={`my-2 rounded-md border px-3 py-2 ${
-        state === "awaiting" ? "border-bronze/70 bg-bronze/5" : "border-line bg-ash"
+        state === "awaiting" ? (safeguard ? "border-amber/70 bg-amber/5" : "border-bronze/70 bg-bronze/5") : "border-line bg-ash"
       }`}
       data-testid="tool-call"
     >
@@ -71,16 +87,35 @@ export function ToolCallCard({ call, result, approval, deciding, live, onDecide 
         </div>
       )}
 
+      {typeof codeText === "string" && (
+        <CodeBlock
+          code={codeText.length > PREVIEW_CHARS ? `${codeText.slice(0, PREVIEW_CHARS)}\n… (${codeText.length.toLocaleString()} characters in total)` : codeText}
+          language={code?.language}
+        />
+      )}
+
       {approval && (
         <div className="mt-3 border-t border-line/70 pt-3" role="group" aria-label="Approval request">
           <p className="text-sm text-ivory">Allow The Logos to {label.ask}?</p>
-          <p className="mt-0.5 text-xs text-muted">
-            {approval.reason} · {approval.risk === "read" ? "Read-only" : `Risk: ${approval.risk}`}
+          <p className={`mt-0.5 text-xs ${safeguard ? "text-amber" : "text-muted"}`}>
+            {approval.reason}
+            {approval.risk !== "read" && !safeguard ? ` · ${approval.risk === "execute" ? "Runs code on this computer" : "Changes files"}` : ""}
           </p>
-          <div className="mt-2.5 flex justify-end gap-2">
+          <div className="mt-2.5 flex flex-wrap justify-end gap-2">
             <button type="button" className="btn-ghost" disabled={deciding} onClick={() => onDecide?.(approval, false)}>
               Deny
             </button>
+            {approval.kind === "rule" && (
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={deciding}
+                onClick={() => onDecide?.(approval, true, true)}
+                title="Run this tool without asking for the rest of this conversation. Safeguards still ask."
+              >
+                Allow for this conversation
+              </button>
+            )}
             <button type="button" className="btn-primary" disabled={deciding} onClick={() => onDecide?.(approval, true)}>
               Allow once
             </button>
@@ -89,7 +124,7 @@ export function ToolCallCard({ call, result, approval, deciding, live, onDecide 
       )}
 
       {result && (
-        <details className="mt-1.5">
+        <details className="mt-1.5" open={state === "done" && (call.name === "run_python" || call.name === "run_command")}>
           <summary className="cursor-pointer text-xs text-muted select-none hover:text-parchment">
             {state === "done" ? `Result · ${result.content.length.toLocaleString()} characters` : result.content}
           </summary>

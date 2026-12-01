@@ -16,9 +16,9 @@ provider.
 - Markdown rendering with code blocks and one-click copy
 - Settings: default model, system prompt, history window, context window, temperature
 - System status: backend, Ollama connectivity, models, active model, storage
-- **Tools, under your control**: The Logos can check the time and list and read text files in
-  folders you allow — each use follows your rules, asks first when you want it to, and is
-  recorded in an activity log you can review (Settings → Permissions / Activity)
+- **Tools, under your control**: The Logos can check the time, read and write text files in
+  folders you allow, and run Python or PowerShell — each use follows your rules, asks first
+  when you want it to, and is recorded in an activity log (Settings → Permissions / Activity)
 - Responsive layout for desktop and narrow windows
 - An opening sequence on launch — click or press any key to skip; it is not shown if
   Windows is set to reduce animations
@@ -107,7 +107,14 @@ Open **Settings → Permissions**:
 - **Allowed folders**: file tools can only see inside folders you add here (full paths). Secrets
   (`.env`, keys), version control, environments and databases stay hidden even inside them.
 - **Tools**: each tool's rule — *Allow*, *Ask first* (an approval card appears in the chat
-  with **Allow once** / **Deny**), or *Never*. Unanswered requests are denied after 10 minutes.
+  with **Allow once**, **Allow for this conversation** or **Deny**), or *Never*. Unanswered
+  requests are denied after 10 minutes. Writing files and running code default to *Ask first*.
+
+**Safeguards** ask even for tools set to *Allow*: deleting, moving or overwriting files, disks,
+the registry, shutting down, stopping programs, network access, starting other programs or
+shells, hidden or generated code — and anything beyond reading after the model has read a file.
+They catch the usual ways of doing these things, not every way: code is **not sandboxed** and
+runs with your permissions, in `data\workspace`, for at most 60 seconds, without your API keys.
 
 **Settings → Activity** lists every tool action and decision; the log cannot be edited or deleted.
 After the model reads a file, any tool beyond reading always asks first.

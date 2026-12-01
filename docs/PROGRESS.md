@@ -1,6 +1,34 @@
 # Progress
 
-## Current status: V2 stage 2 complete — Praxis core (2026-11-30)
+## Current status: V2 stage 3 complete — tools that change things (2026-12-01)
+
+**Verified accomplishments**
+- `write_file`, `run_python`, `run_command` through the Praxis path, with bounded execution
+  (workspace, 60 s, output cap, scrubbed environment, process-tree kill).
+- Allow with safeguards (destructive actions and post-reading actions always ask), "Allow for
+  this conversation", a confirmation when switching a tool to Allow, code shown in approvals.
+- Live with Ollama in the browser (test folder and test data):
+  1. Switching `run_command` to Allow showed the warning; nothing saved until confirmed.
+  2. Asked for free disk space: four commands ran **without asking** as the model corrected
+     its own wrong property name; answer ~235 GB; all audited "allowed by your rules".
+  3. Asked to delete `reading-list.md`: `Remove-Item` **stopped for approval** despite Allow
+     ("Safeguard: this deletes files or folders"), no "for this conversation" option; **Deny**
+     worked; a following harmless command after a folder listing also asked (untrusted-content
+     safeguard). The file survived.
+  4. `write_file` showed path, mode and content; **Allow for this conversation**; the follow-up
+     file was then written without asking, audited "allowed for this conversation".
+- Found live and fixed: code tools did not know the allowed folders (relative paths pointed
+  into the workspace).
+- Automated tests: **backend 268 passed** (1 skipped), **frontend 33 passed**, typecheck clean.
+
+**Known limitations**: no sandbox; safeguards are pattern tripwires; command output is not
+treated as untrusted; audit status `ok` means the tool ran (a command's own exit code is in
+its result).
+
+**Next**: stage 4 — knowledge and RAG (needs decisions: `sqlite-vec`, embedding model download),
+or the remaining stage 0 items (token-aware context, model capability discovery).
+
+## V2 stage 2 complete — Praxis core (2026-11-30)
 
 **Verified accomplishments**
 - Foundations: schema v2 (tool messages, append-only audit log) with pre-migration backup;

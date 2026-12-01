@@ -2,6 +2,37 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## V2 stage 3 — tools that change things (2026-12-01)
+
+- **Owner's decision: "Allow, with safeguards."** Code tools default to *Ask first* and may be
+  set to *Allow*; nothing is sandboxed (Windows 11 Home has no Windows Sandbox; Docker/WSL would
+  be a separate project). Two safeguards override *Allow*, and even "Allow for this conversation":
+  1. **Destructive or risky actions** — deleting, moving, overwriting; disks, registry, shutdown,
+     stopping programs; network access; starting other shells or programs; hidden or generated
+     code; creating scripts; replacing an existing file.
+  2. **Anything beyond reading after the model has read outside content** (prompt-injection guard).
+- **Safeguards are tripwires, not a sandbox.** PowerShell is checked per pipeline segment (the
+  command word, including `cmd /c …` and nested shells) plus a few anywhere-patterns (registry
+  paths, encoded commands, redirection) — so `Get-Date -Format` does not look like `format`.
+  Python is checked with patterns. Disguised code can get past them; the UI says so when
+  switching a tool to *Allow*.
+- **Code output does not count as untrusted content**; only file-reading tools do. Otherwise
+  every second command would ask and *Allow* would mean little. Known gap: a command that prints
+  a file's contents bypasses the prompt-injection guard. Documented, not hidden.
+- **Bounded execution**: `data/workspace` as working folder, stdin closed, 60 s limit with
+  process-tree kill (`taskkill /T`), 20 000-character output cap, environment scrubbed of names
+  containing KEY/TOKEN/SECRET/PASSW/CREDENTIAL/AUTH/COOKIE/SESSION and `LOGOS_*` (live check:
+  the owner's environment holds several API keys; none reach code The Logos runs).
+- **Python runs with the app's interpreter in isolated mode** (`-I -X utf8`) from a temporary
+  script file (removed afterwards); **commands use Windows PowerShell 5.1** with UTF-8 output.
+- **write_file never deletes**; creates parent folders; `create` refuses to replace; resolves the
+  nearest existing ancestor so junction escapes are caught for not-yet-existing paths.
+- **"Allow for this conversation"** is in memory (ends with the server or when the conversation
+  is deleted), only offered for ordinary rule approvals, never for safeguard approvals.
+- **Code tools are told the allowed folders** — found live: a command used `./reading-list.md`,
+  which points into the workspace.
+- **Confirmation when switching a write/execute tool to Allow**, spelling out what it means.
+
 ## V2 stage 2 — Praxis core (2026-11-30)
 
 - **One path for every action**: registry → validation → policy → approval → run → audit.

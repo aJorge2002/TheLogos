@@ -36,7 +36,9 @@ Browser (React UI)  ──HTTP──▶  FastAPI (127.0.0.1:8000)
 | `security.py` | `OriginGuard`: refuses state-changing requests from other websites |
 | `praxis/tools.py` | `Tool` (name, schema, risk, runner), argument validation |
 | `praxis/files.py` | `FileSandbox`: allowed folders, resolved paths, protected files |
-| `praxis/builtin.py` | Built-in read-only tools: `current_time`, `list_directory`, `read_file` |
+| `praxis/builtin.py` | Built-in tools: `current_time`, `list_directory`, `read_file`, `write_file`, `run_python`, `run_command` |
+| `praxis/execution.py` | Bounded execution for code tools (workspace, time limit, output cap, scrubbed environment) |
+| `praxis/safeguards.py` | Detects destructive or risky calls that must ask even when a tool is allowed |
 | `praxis/policy.py` | `Permissions` (stored in settings), allow/ask/deny decisions |
 | `praxis/approvals.py` | `ApprovalBroker`: pending approvals, timeouts, withdrawal |
 | `praxis/agent.py` | The agent loop for a conversation turn |
@@ -91,9 +93,15 @@ model asks for a tool ──▶ offered? ──▶ arguments valid? ──▶ po
 - **Offered tools**: only when tools are enabled; file tools only once a folder is allowed;
   tools set to *Never* are not offered at all. File tools' descriptions name the allowed
   folders (without that, models guess paths that do not exist — found in live testing).
-- **Policy**: defaults by risk — `read` allow; `write`, `execute`, `network` ask — with
-  per-tool overrides. After a tool returns outside content (`untrusted_output`), any non-read
-  tool requires approval even if set to allow (prompt-injection guard).
+- **Policy** (`decide`, in this order): *Never* denies; a **safeguard** asks — a destructive or
+  risky call (`safeguards.assess`) or any non-read tool after the model read outside content
+  (`untrusted_output`); *Allow* allows; a per-conversation grant allows; otherwise ask. Defaults
+  by risk: `read` allow; `write`, `execute`, `network` ask.
+- **Approvals** carry a `kind` (`rule`, `danger`, `untrusted`); only `rule` approvals can be
+  given "for this conversation" (in-memory grants, revoked when the conversation is deleted).
+- **Code tools** (`run_python`, `run_command`) run in `data/workspace` with stdin closed, a 60 s
+  limit (process tree killed), a 20 000-character output cap and secrets removed from the
+  environment. There is no sandbox: they run as the user.
 - **Sandbox**: paths are fully resolved (`..`, symlinks, junctions) and must lie inside an
   allowed folder; `.env*`, keys, `.git`, `node_modules`, virtualenvs and database files are
   never readable, even with approval. `read_file` reads text only, up to 64 KB.
