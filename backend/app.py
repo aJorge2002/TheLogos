@@ -15,6 +15,7 @@ from backend.config import AppConfig
 from backend.errors import install_error_handlers
 from backend.mnemosyne import Mnemosyne
 from backend.nous import OllamaProvider, OpenAICompatibleProvider, Provider, ProviderRegistry
+from backend.security import DEV_SERVER_PORT, OriginGuard
 
 log = logging.getLogger("logos")
 
@@ -46,6 +47,8 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.state.registry = registry or build_registry(config)
     app.state.started_at = time.monotonic()
 
+    # Refuse state-changing requests made by other websites (CSRF protection).
+    app.add_middleware(OriginGuard, hosts=config.allowed_hosts, ports=(config.port, DEV_SERVER_PORT))
     # Reject requests whose Host header is not local (DNS-rebinding protection).
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(config.allowed_hosts))
     install_error_handlers(app)

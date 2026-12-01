@@ -4,7 +4,9 @@ Design notes:
 - Every statement uses bound parameters; no user input is ever interpolated into SQL.
 - A short-lived connection is opened per operation. SQLite connections are cheap,
   and this keeps the store safe to call from FastAPI's thread pool and event loop.
-- Schema evolution is tracked with ``PRAGMA user_version``.
+- Schema evolution is tracked with ``PRAGMA user_version``; each migration runs once,
+  in order, inside a transaction. An existing database is backed up before migrating.
+- The audit log is append-only, enforced by triggers in the database itself.
 """
 
 from __future__ import annotations
@@ -16,14 +18,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DEFAULT_TITLE = "New conversation"
 MAX_TITLE_LENGTH = 200
 
-ROLES = ("system", "user", "assistant")
+ROLES = ("system", "user", "assistant", "tool")
 STATUSES = ("complete", "streaming", "cancelled", "error", "interrupted")
 
-_SCHEMA_V1 = """
+# The V1 schema, kept verbatim: new databases are created at V1 and migrated forward,
+# so the migration path is exercised on every fresh install.
+SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS conversations (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     title       TEXT NOT NULL,
@@ -58,6 +62,61 @@ CREATE TABLE IF NOT EXISTS settings (
     value  TEXT NOT NULL
 );
 """
+
+# V2: tool messages (role 'tool', tool_calls on assistant messages) and the audit log.
+# SQLite cannot alter a CHECK constraint, so `messages` is rebuilt with ids preserved.
+_MIGRATE_V2 = """
+BEGIN;
+CREATE TABLE messages_v2 (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id  INTEGER NOT NULL
+                     REFERENCES conversations(id) ON DELETE CASCADE,
+    role             TEXT NOT NULL CHECK (role IN ('system', 'user', 'assistant', 'tool')),
+    content          TEXT NOT NULL DEFAULT '',
+    thinking         TEXT,
+    status           TEXT NOT NULL DEFAULT 'complete'
+                     CHECK (status IN ('complete', 'streaming', 'cancelled', 'error', 'interrupted')),
+    provider         TEXT,
+    model            TEXT,
+    error            TEXT,
+    tool_calls       TEXT,   -- JSON list on assistant messages that requested tools
+    tool_call_id     TEXT,   -- on tool messages: the call this result answers
+    tool_name        TEXT,   -- on tool messages: the tool that produced it
+    created_at       TEXT NOT NULL
+);
+INSERT INTO messages_v2 (id, conversation_id, role, content, thinking, status, provider, model, error, created_at)
+    SELECT id, conversation_id, role, content, thinking, status, provider, model, error, created_at FROM messages;
+DROP TABLE messages;
+ALTER TABLE messages_v2 RENAME TO messages;
+CREATE INDEX idx_messages_conversation ON messages(conversation_id, id);
+
+CREATE TABLE audit_log (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at       TEXT NOT NULL,
+    conversation_id  INTEGER,          -- no foreign key: the record outlives the conversation
+    message_id       INTEGER,
+    tool             TEXT NOT NULL,
+    risk             TEXT,
+    arguments        TEXT NOT NULL,    -- JSON
+    decision         TEXT NOT NULL,    -- allowed | approved | denied | blocked
+    decided_by       TEXT NOT NULL,    -- policy | user | timeout | cancelled
+    status           TEXT NOT NULL,    -- ok | error | skipped
+    result_preview   TEXT,
+    result_size      INTEGER,
+    error            TEXT,
+    duration_ms      INTEGER
+);
+CREATE INDEX idx_audit_conversation ON audit_log(conversation_id, id);
+CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+
+PRAGMA user_version = 2;
+COMMIT;
+"""
+
+_JSON_MESSAGE_FIELDS = ("tool_calls",)
 
 
 def utcnow() -> str:
@@ -100,12 +159,38 @@ class Mnemosyne:
             conn.close()
 
     def _migrate(self) -> None:
-        with self._connect() as conn:
+        # Autocommit connection: the migration scripts manage their own transactions, and
+        # foreign keys must be off while a referenced table is rebuilt.
+        conn = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        try:
             conn.execute("PRAGMA journal_mode = WAL")
             version = conn.execute("PRAGMA user_version").fetchone()[0]
+            fresh = version == 0
             if version < 1:
-                conn.executescript(_SCHEMA_V1)
-                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION:d}")
+                conn.executescript("BEGIN;" + SCHEMA_V1 + "PRAGMA user_version = 1; COMMIT;")
+                version = 1
+            if version < 2:
+                if not fresh:
+                    self._backup(conn, version)
+                conn.execute("PRAGMA foreign_keys = OFF")
+                conn.executescript(_MIGRATE_V2)
+                conn.execute("PRAGMA foreign_keys = ON")
+                broken = conn.execute("PRAGMA foreign_key_check").fetchall()
+                if broken:
+                    raise RuntimeError(f"Schema migration left broken references: {broken[:5]}")
+        finally:
+            conn.close()
+
+    def _backup(self, conn: sqlite3.Connection, version: int) -> Path:
+        """Copy the database (consistently, WAL included) before changing its schema."""
+        target = self.path.with_name(f"{self.path.stem}.v{version}-backup{self.path.suffix}")
+        if not target.exists():
+            backup = sqlite3.connect(target)
+            try:
+                conn.backup(backup)
+            finally:
+                backup.close()
+        return target
 
     # --- conversations --------------------------------------------------
 
@@ -176,6 +261,9 @@ class Mnemosyne:
         status: str = "complete",
         provider: str | None = None,
         model: str | None = None,
+        tool_calls: list[dict[str, Any]] | None = None,
+        tool_call_id: str | None = None,
+        tool_name: str | None = None,
     ) -> dict[str, Any]:
         if role not in ROLES:
             raise ValueError(f"Invalid role: {role!r}")
@@ -189,10 +277,21 @@ class Mnemosyne:
             if not exists:
                 raise LookupError(f"Conversation {conversation_id} not found")
             cursor = conn.execute(
-                "INSERT INTO messages "
-                "(conversation_id, role, content, status, provider, model, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (conversation_id, role, str(content), status, provider, model, now),
+                "INSERT INTO messages (conversation_id, role, content, status, provider, model, "
+                "tool_calls, tool_call_id, tool_name, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    conversation_id,
+                    role,
+                    str(content),
+                    status,
+                    provider,
+                    model,
+                    json.dumps(tool_calls) if tool_calls else None,
+                    tool_call_id,
+                    tool_name,
+                    now,
+                ),
             )
             conn.execute(
                 f"UPDATE conversations SET updated_at = ?, activity = ({_NEXT_ACTIVITY}) WHERE id = ?",
@@ -201,10 +300,18 @@ class Mnemosyne:
             message_id = cursor.lastrowid
         return self.get_message(message_id)  # type: ignore[return-value]
 
+    @staticmethod
+    def _message(row: sqlite3.Row) -> dict[str, Any]:
+        message = dict(row)
+        for key in _JSON_MESSAGE_FIELDS:
+            if message.get(key):
+                message[key] = json.loads(message[key])
+        return message
+
     def get_message(self, message_id: int) -> dict[str, Any] | None:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
-        return dict(row) if row else None
+        return self._message(row) if row else None
 
     def update_message(
         self,
@@ -214,6 +321,7 @@ class Mnemosyne:
         thinking: str | None = None,
         status: str | None = None,
         error: str | None = None,
+        tool_calls: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any] | None:
         if status is not None and status not in STATUSES:
             raise ValueError(f"Invalid status: {status!r}")
@@ -221,8 +329,8 @@ class Mnemosyne:
             conn.execute(
                 "UPDATE messages SET content = COALESCE(?, content), "
                 "thinking = COALESCE(?, thinking), status = COALESCE(?, status), "
-                "error = COALESCE(?, error) WHERE id = ?",
-                (content, thinking, status, error, message_id),
+                "error = COALESCE(?, error), tool_calls = COALESCE(?, tool_calls) WHERE id = ?",
+                (content, thinking, status, error, json.dumps(tool_calls) if tool_calls else None, message_id),
             )
         return self.get_message(message_id)
 
@@ -232,7 +340,7 @@ class Mnemosyne:
                 "SELECT * FROM messages WHERE conversation_id = ? ORDER BY id",
                 (conversation_id,),
             ).fetchall()
-        return [dict(row) for row in rows]
+        return [self._message(row) for row in rows]
 
     def recover_interrupted(self) -> int:
         """Mark messages left 'streaming' by a previous process as 'interrupted'."""
@@ -256,6 +364,62 @@ class Mnemosyne:
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 [(key, json.dumps(value)) for key, value in values.items()],
             )
+
+    # --- audit log ------------------------------------------------------
+
+    def append_audit(
+        self,
+        *,
+        tool: str,
+        arguments: dict[str, Any],
+        decision: str,
+        decided_by: str,
+        status: str,
+        risk: str | None = None,
+        conversation_id: int | None = None,
+        message_id: int | None = None,
+        result: str | None = None,
+        error: str | None = None,
+        duration_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """Record one tool action. Entries can never be changed or removed."""
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "INSERT INTO audit_log (created_at, conversation_id, message_id, tool, risk, arguments, "
+                "decision, decided_by, status, result_preview, result_size, error, duration_ms) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    utcnow(),
+                    conversation_id,
+                    message_id,
+                    tool,
+                    risk,
+                    json.dumps(arguments, ensure_ascii=False),
+                    decision,
+                    decided_by,
+                    status,
+                    result[:500] if result is not None else None,
+                    len(result) if result is not None else None,
+                    error,
+                    duration_ms,
+                ),
+            )
+            row = conn.execute("SELECT * FROM audit_log WHERE id = ?", (cursor.lastrowid,)).fetchone()
+        return self._audit(row)
+
+    @staticmethod
+    def _audit(row: sqlite3.Row) -> dict[str, Any]:
+        entry = dict(row)
+        entry["arguments"] = json.loads(entry["arguments"])
+        return entry
+
+    def list_audit(self, limit: int = 100, before_id: int | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM audit_log WHERE (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?",
+                (before_id, before_id, max(1, min(limit, 500))),
+            ).fetchall()
+        return [self._audit(row) for row in rows]
 
     # --- diagnostics ----------------------------------------------------
 
