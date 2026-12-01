@@ -7,7 +7,8 @@ from backend.tests.conftest import read_events
 
 
 def test_default_permissions(client):
-    assert client.get("/api/permissions").json() == {"tools_enabled": True, "roots": [], "tool_modes": {}}
+    body = client.get("/api/permissions").json()
+    assert {k: body[k] for k in ("tools_enabled", "roots", "tool_modes")} == {"tools_enabled": True, "roots": [], "tool_modes": {}}
 
 
 def test_tools_list_reflects_permissions(client, tmp_path):
@@ -82,3 +83,45 @@ def test_audit_endpoint(client, provider):
     assert entries[0]["status"] == "ok"
     assert client.get("/api/audit", params={"before_id": entries[0]["id"]}).json() == []
     assert client.get("/api/audit", params={"limit": 0}).status_code == 422
+
+
+# --- stage 3 ------------------------------------------------------------------------------
+
+
+def test_permissions_report_the_workspace(client, config):
+    body = client.get("/api/permissions").json()
+    assert body["workspace"] == str(config.data_dir / "workspace")
+    assert (config.data_dir / "workspace").is_dir()
+
+
+def test_tools_list_includes_changing_tools_with_safe_defaults(client):
+    tools = {t["name"]: t for t in client.get("/api/tools").json()}
+    assert (tools["write_file"]["risk"], tools["write_file"]["mode"]) == ("write", "ask")
+    assert (tools["run_python"]["risk"], tools["run_python"]["mode"]) == ("execute", "ask")
+    assert (tools["run_command"]["risk"], tools["run_command"]["mode"]) == ("execute", "ask")
+
+
+def test_approval_can_be_remembered_for_the_conversation(client, app):
+    broker = app.state.broker
+    pending = broker.open(tool="run_python", arguments={}, risk="execute", reason="", tool_call_id="c", conversation_id=5)
+    response = client.post(f"/api/approvals/{pending.id}", json={"approve": True, "remember": True})
+    assert response.status_code == 200
+    assert response.json() == {"id": pending.id, "approved": True, "remembered": True}
+    assert broker.granted(5, "run_python")
+
+
+def test_safeguard_approvals_are_not_remembered(client, app):
+    pending = app.state.broker.open(
+        tool="run_command", arguments={}, risk="execute", reason="", tool_call_id="c", conversation_id=5, kind="danger"
+    )
+    response = client.post(f"/api/approvals/{pending.id}", json={"approve": True, "remember": True})
+    assert response.json()["remembered"] is False
+    assert not app.state.broker.granted(5, "run_command")
+
+
+def test_deleting_a_conversation_revokes_its_grants(client, app):
+    cid = client.post("/api/conversations").json()["id"]
+    pending = app.state.broker.open(tool="run_python", arguments={}, risk="execute", reason="", tool_call_id="c", conversation_id=cid)
+    client.post(f"/api/approvals/{pending.id}", json={"approve": True, "remember": True})
+    client.delete(f"/api/conversations/{cid}")
+    assert not app.state.broker.granted(cid, "run_python")

@@ -149,7 +149,7 @@ def test_file_tools_carry_untrusted_output_and_need_folders():
     assert TOOLS["read_file"].untrusted_output and TOOLS["read_file"].needs_roots
     assert TOOLS["list_directory"].untrusted_output and TOOLS["list_directory"].needs_roots
     assert not TOOLS["current_time"].needs_roots
-    assert all(tool.risk == "read" for tool in TOOLS.values())
+    assert {t.name for t in TOOLS.values() if t.risk == "read"} == {"current_time", "list_directory", "read_file"}
 
 
 # --- argument validation ---------------------------------------------------------------
@@ -193,9 +193,12 @@ def test_untrusted_content_forces_approval_for_non_read_tools():
 
 def test_offered_tools():
     tools = list(TOOLS.values())
-    assert [t.name for t in offered_tools(tools, Permissions())] == ["current_time"]
+    # Without a folder, only tools that do not touch files are offered.
+    assert [t.name for t in offered_tools(tools, Permissions())] == ["current_time", "run_python", "run_command"]
     with_folder = Permissions(roots=["C:/Notes"])
-    assert {t.name for t in offered_tools(tools, with_folder)} == {"current_time", "list_directory", "read_file"}
+    assert {t.name for t in offered_tools(tools, with_folder)} == {
+        "current_time", "list_directory", "read_file", "write_file", "run_python", "run_command"
+    }
     denied = Permissions(roots=["C:/Notes"], tool_modes={"read_file": "deny"})
     assert "read_file" not in {t.name for t in offered_tools(tools, denied)}
     assert offered_tools(tools, Permissions(tools_enabled=False, roots=["C:/Notes"])) == []

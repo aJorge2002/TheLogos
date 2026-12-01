@@ -1,4 +1,8 @@
-"""Built-in tools. Stage 2 ships read-only tools only: nothing here can change anything."""
+"""Built-in tools.
+
+Read-only: current_time, list_directory, read_file. Changing things (stage 3): write_file
+(inside allowed folders, never deletes), run_python and run_command (see execution.py).
+"""
 
 from __future__ import annotations
 
@@ -9,10 +13,13 @@ from typing import Any
 
 import anyio
 
+from backend.praxis.execution import run_command, run_python
 from backend.praxis.files import is_protected
 from backend.praxis.tools import Tool, ToolContext, ToolError
 
 MAX_READ_BYTES = 64_000
+MAX_WRITE_CHARS = 1_000_000
+WRITE_MODES = ("create", "overwrite", "append")
 MAX_LIST_ENTRIES = 500
 _PATH_PARAMETERS = {
     "type": "object",
@@ -81,6 +88,30 @@ async def read_file(arguments: dict[str, Any], context: ToolContext) -> str:
     return await anyio.to_thread.run_sync(_read, path)
 
 
+def _write(path: Path, content: str, mode: str) -> str:
+    if path.is_dir():
+        raise ToolError(f"'{path}' is a folder, not a file")
+    exists = path.exists()
+    if exists and mode == "create":
+        raise ToolError(f"'{path.name}' already exists; use mode 'overwrite' or 'append' to change it")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a" if mode == "append" else "w", encoding="utf-8", newline="") as handle:
+        handle.write(content)
+    verb = {"create": "Created", "overwrite": "Replaced" if exists else "Created", "append": "Appended to"}[mode]
+    return f"{verb} {path} ({len(content):,} characters written)"
+
+
+async def write_file(arguments: dict[str, Any], context: ToolContext) -> str:
+    mode = arguments.get("mode", "create")
+    if mode not in WRITE_MODES:
+        raise ToolError(f"mode must be one of: {', '.join(WRITE_MODES)}")
+    content = arguments["content"]
+    if len(content) > MAX_WRITE_CHARS:
+        raise ToolError(f"The content is longer than {MAX_WRITE_CHARS:,} characters")
+    path = context.sandbox.resolve_for_write(arguments["path"])
+    return await anyio.to_thread.run_sync(_write, path, content, mode)
+
+
 def default_tools() -> list[Tool]:
     return [
         Tool(
@@ -107,5 +138,52 @@ def default_tools() -> list[Tool]:
             run=read_file,
             needs_roots=True,
             untrusted_output=True,
+        ),
+        Tool(
+            name="write_file",
+            description=(
+                "Write a text file in a folder the user has allowed. mode 'create' (default) makes a new "
+                "file and fails if it exists; 'overwrite' replaces it; 'append' adds to the end. Never deletes."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "path": _PATH_PARAMETERS["properties"]["path"],
+                    "content": {"type": "string", "description": "The text to write"},
+                    "mode": {"type": "string", "enum": list(WRITE_MODES), "description": "create, overwrite or append"},
+                },
+                "required": ["path", "content"],
+            },
+            risk="write",
+            run=write_file,
+            needs_roots=True,
+        ),
+        Tool(
+            name="run_python",
+            description=(
+                "Run a Python script and get its output. It runs in The Logos workspace folder, cannot read "
+                "input, and stops after 60 seconds. Use print() to return results."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {"code": {"type": "string", "description": "The complete Python script"}},
+                "required": ["code"],
+            },
+            risk="execute",
+            run=run_python,
+        ),
+        Tool(
+            name="run_command",
+            description=(
+                "Run a Windows PowerShell command and get its output. It runs in The Logos workspace folder, "
+                "cannot read input, and stops after 60 seconds."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {"command": {"type": "string", "description": "The PowerShell command"}},
+                "required": ["command"],
+            },
+            risk="execute",
+            run=run_command,
         ),
     ]

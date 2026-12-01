@@ -17,6 +17,11 @@ router = APIRouter(prefix="/api", tags=["praxis"])
 
 class ApprovalDecision(BaseModel):
     approve: bool
+    remember: bool = False  # "Allow for this conversation"
+
+
+class PermissionsOut(Permissions):
+    workspace: str  # read-only: where run_python / run_command run
 
 
 class PermissionsUpdate(BaseModel):
@@ -42,9 +47,13 @@ async def list_tools(request: Request, store: Mnemosyne = Depends(get_store)) ->
     ]
 
 
-@router.get("/permissions", response_model=Permissions)
-async def get_permissions(store: Mnemosyne = Depends(get_store)) -> Permissions:
-    return load_permissions(store)
+def _with_workspace(permissions: Permissions, request: Request) -> PermissionsOut:
+    return PermissionsOut(**permissions.model_dump(), workspace=str(request.app.state.workspace))
+
+
+@router.get("/permissions", response_model=PermissionsOut)
+async def get_permissions(request: Request, store: Mnemosyne = Depends(get_store)) -> PermissionsOut:
+    return _with_workspace(load_permissions(store), request)
 
 
 def _normalise_root(raw: str) -> str:
@@ -59,10 +68,10 @@ def _normalise_root(raw: str) -> str:
     return str(resolved)
 
 
-@router.patch("/permissions", response_model=Permissions)
+@router.patch("/permissions", response_model=PermissionsOut)
 async def update_permissions(
     update: PermissionsUpdate, request: Request, store: Mnemosyne = Depends(get_store)
-) -> Permissions:
+) -> PermissionsOut:
     current = load_permissions(store)
     data = current.model_dump()
     if update.tools_enabled is not None:
@@ -88,7 +97,7 @@ async def update_permissions(
         data["tool_modes"] = modes
     permissions = Permissions.model_validate(data)
     save_permissions(store, permissions)
-    return permissions
+    return _with_workspace(permissions, request)
 
 
 @router.get("/approvals")
@@ -98,9 +107,12 @@ async def pending_approvals(request: Request) -> list[dict[str, Any]]:
 
 @router.post("/approvals/{approval_id}")
 async def decide_approval(approval_id: str, body: ApprovalDecision, request: Request) -> dict[str, Any]:
-    if not request.app.state.broker.resolve(approval_id, approve=body.approve):
+    broker = request.app.state.broker
+    pending = next((a for a in broker.pending() if a["id"] == approval_id), None)
+    if pending is None or not broker.resolve(approval_id, approve=body.approve, remember=body.remember):
         raise HTTPException(status_code=404, detail="This approval is no longer pending")
-    return {"id": approval_id, "approved": body.approve}
+    remembered = body.approve and body.remember and pending["kind"] == "rule"
+    return {"id": approval_id, "approved": body.approve, "remembered": remembered}
 
 
 @router.get("/audit")

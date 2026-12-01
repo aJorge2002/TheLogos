@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Awaitable, Callable, Literal
 
 from backend.nous import ToolSpec
@@ -18,6 +19,7 @@ class ToolError(Exception):
 @dataclass
 class ToolContext:
     sandbox: FileSandbox
+    workspace: Path | None = None  # working folder for run_python / run_command
 
 
 @dataclass(frozen=True)

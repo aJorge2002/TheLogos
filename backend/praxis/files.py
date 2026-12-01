@@ -71,3 +71,38 @@ class FileSandbox:
         if any(is_protected(part) for part in resolved.relative_to(root).parts):
             raise ToolError(f"'{raw}' is a protected file (secrets, version control or databases)")
         return resolved
+
+    def resolve_for_write(self, raw: str) -> Path:
+        """Like ``resolve``, for a path that may not exist yet.
+
+        The nearest existing ancestor is fully resolved (so junctions and symlinks are
+        followed), then the remaining, not-yet-existing parts are appended.
+        """
+        from backend.praxis.tools import ToolError
+
+        if not self.roots:
+            raise ToolError("No folders are allowed yet. The user can allow one in Settings → Permissions.")
+        candidate = Path(raw).expanduser()
+        if not candidate.is_absolute():
+            if len(self.roots) != 1:
+                allowed = ", ".join(str(r) for r in self.roots)
+                raise ToolError(f"Use a full path inside one of the allowed folders: {allowed}")
+            candidate = self.roots[0] / candidate
+        if ".." in candidate.parts:
+            candidate = Path(os.path.normpath(candidate))  # collapse before resolving the ancestor
+
+        existing, missing = candidate, []
+        while not existing.exists() and existing.parent != existing:
+            missing.insert(0, existing.name)
+            existing = existing.parent
+        try:
+            resolved = existing.resolve(strict=True).joinpath(*missing)
+        except OSError as exc:
+            raise ToolError(f"'{raw}' cannot be opened: {exc.strerror or exc}") from None
+
+        root = self._root_of(resolved)
+        if root is None or resolved == root:
+            raise ToolError(f"'{raw}' is outside the allowed folders")
+        if any(is_protected(part) for part in resolved.relative_to(root).parts):
+            raise ToolError(f"'{raw}' is a protected file (secrets, version control or databases)")
+        return resolved

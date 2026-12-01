@@ -17,6 +17,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, AsyncIterator
 
 import anyio
@@ -34,6 +35,7 @@ from backend.nous import (
 from backend.praxis.approvals import ApprovalBroker
 from backend.praxis.files import FileSandbox
 from backend.praxis.policy import Permissions, decide, offered_tools
+from backend.praxis.safeguards import assess
 from backend.praxis.tools import Tool, ToolContext, ToolError, validate_arguments
 
 log = logging.getLogger("logos.agent")
@@ -48,6 +50,7 @@ class ToolRuntime:
     tools: list[Tool]
     permissions: Permissions
     broker: ApprovalBroker
+    workspace: Path | None = None  # where run_python / run_command run
     sandbox: FileSandbox = field(init=False)
 
     def __post_init__(self) -> None:
@@ -194,8 +197,14 @@ async def run_turn(
                         result, outcome, error = f"Error: {invalid}", "error", invalid
                         audit(call, tool, decision="blocked", decided_by="policy", status="skipped", error=invalid)
                     else:
-                        decision = decide(tool, runtime.permissions, tainted=tainted)  # type: ignore[union-attr]
-                        approved, decided_by = decision.mode == "allow", "policy"
+                        decision = decide(
+                            tool,
+                            runtime.permissions,  # type: ignore[union-attr]
+                            tainted=tainted,
+                            danger=assess(tool.name, call.arguments, runtime.sandbox),  # type: ignore[union-attr]
+                            granted=runtime.broker.granted(conversation_id, tool.name),  # type: ignore[union-attr]
+                        )
+                        approved, decided_by = decision.mode == "allow", decision.by
                         if decision.mode == "ask":
                             pending = runtime.broker.open(  # type: ignore[union-attr]
                                 tool=tool.name,
@@ -204,6 +213,7 @@ async def run_turn(
                                 reason=decision.reason,
                                 tool_call_id=call.id,
                                 conversation_id=conversation_id,
+                                kind=decision.kind,
                             )
                             try:
                                 # Stopping can land on this yield or during the wait: both count.
@@ -228,7 +238,7 @@ async def run_turn(
                             started = time.monotonic()
                             try:
                                 with anyio.fail_after(TOOL_TIMEOUT_S):
-                                    result = _clip(await tool.run(call.arguments, ToolContext(runtime.sandbox)))  # type: ignore[union-attr]
+                                    result = _clip(await tool.run(call.arguments, ToolContext(runtime.sandbox, runtime.workspace)))  # type: ignore[union-attr]
                                 if tool.untrusted_output:
                                     tainted = True
                             except ToolError as exc:

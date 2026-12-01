@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from backend.api.deps import get_store
 from backend.mnemosyne import Mnemosyne
@@ -54,7 +54,10 @@ async def rename_conversation(
 
 
 @router.delete("/{conversation_id}", status_code=204)
-async def delete_conversation(conversation_id: int, store: Mnemosyne = Depends(get_store)) -> Response:
+async def delete_conversation(
+    conversation_id: int, request: Request, store: Mnemosyne = Depends(get_store)
+) -> Response:
     if not store.delete_conversation(conversation_id):
         raise HTTPException(status_code=404, detail=f"Conversation {conversation_id} not found")
+    request.app.state.broker.revoke_conversation(conversation_id)
     return Response(status_code=204)

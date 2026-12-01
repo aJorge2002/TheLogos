@@ -160,6 +160,7 @@ async def send_message(
         tools=request.app.state.tools,
         permissions=load_permissions(store),
         broker=request.app.state.broker,
+        workspace=request.app.state.workspace,
     )
 
     start = {

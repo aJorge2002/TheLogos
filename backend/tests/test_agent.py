@@ -51,7 +51,7 @@ def test_allowed_tool_runs_and_the_model_continues(client, provider, app, notes)
     assert result["status"] == "ok"
     assert "stoics.md" in result["message"]["content"]
     assert events[-1]["message"]["content"] == "You have stoics.md."
-    assert events[0]["tools"] == ["current_time", "list_directory", "read_file"]
+    assert events[0]["tools"] == ["current_time", "list_directory", "read_file", "write_file", "run_python", "run_command"]
 
     # The second model call saw the tool exchange.
     second = provider.calls[1]["messages"]
@@ -359,7 +359,7 @@ def test_approval_endpoint(client, app):
     assert [a["id"] for a in client.get("/api/approvals").json()] == [pending.id]
     response = client.post(f"/api/approvals/{pending.id}", json={"approve": True})
     assert response.status_code == 200
-    assert response.json() == {"id": pending.id, "approved": True}
+    assert response.json() == {"id": pending.id, "approved": True, "remembered": False}
     assert pending.approved is True
     assert client.post(f"/api/approvals/{pending.id}", json={"approve": False}).status_code == 404
 

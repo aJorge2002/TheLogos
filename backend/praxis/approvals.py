@@ -28,6 +28,7 @@ class PendingApproval:
     conversation_id: int | None
     created_at: str
     expires_at: str
+    kind: str = "rule"  # rule | danger | untrusted — only "rule" approvals can be remembered
     event: anyio.Event = field(default_factory=anyio.Event, repr=False)
     approved: bool | None = None
 
@@ -40,6 +41,7 @@ class PendingApproval:
             "reason": self.reason,
             "tool_call_id": self.tool_call_id,
             "conversation_id": self.conversation_id,
+            "kind": self.kind,
             "created_at": self.created_at,
             "expires_at": self.expires_at,
         }
@@ -49,6 +51,9 @@ class ApprovalBroker:
     def __init__(self, timeout_s: float = DEFAULT_TIMEOUT_S) -> None:
         self.timeout_s = timeout_s
         self._pending: dict[str, PendingApproval] = {}
+        # "Allow for this conversation": (conversation id, tool). In memory only, so it ends
+        # with the server process; safeguards still ask regardless (see policy.decide).
+        self._grants: set[tuple[int, str]] = set()
 
     def open(
         self,
@@ -59,6 +64,7 @@ class ApprovalBroker:
         reason: str,
         tool_call_id: str,
         conversation_id: int | None = None,
+        kind: str = "rule",
     ) -> PendingApproval:
         now = datetime.now(timezone.utc)
         approval = PendingApproval(
@@ -69,17 +75,20 @@ class ApprovalBroker:
             reason=reason,
             tool_call_id=tool_call_id,
             conversation_id=conversation_id,
+            kind=kind,
             created_at=now.isoformat(timespec="seconds"),
             expires_at=(now + timedelta(seconds=self.timeout_s)).isoformat(timespec="seconds"),
         )
         self._pending[approval.id] = approval
         return approval
 
-    def resolve(self, approval_id: str, *, approve: bool) -> bool:
+    def resolve(self, approval_id: str, *, approve: bool, remember: bool = False) -> bool:
         approval = self._pending.get(approval_id)
         if approval is None or approval.approved is not None:
             return False
         approval.approved = approve
+        if approve and remember and approval.kind == "rule" and approval.conversation_id is not None:
+            self._grants.add((approval.conversation_id, approval.tool))
         approval.event.set()
         return True
 
@@ -93,6 +102,12 @@ class ApprovalBroker:
             return approval.approved, "user"
         finally:
             self._pending.pop(approval.id, None)
+
+    def granted(self, conversation_id: int | None, tool: str) -> bool:
+        return conversation_id is not None and (conversation_id, tool) in self._grants
+
+    def revoke_conversation(self, conversation_id: int) -> None:
+        self._grants = {grant for grant in self._grants if grant[0] != conversation_id}
 
     def discard(self, approval_id: str) -> None:
         """Withdraw an approval whose request went away (Stop, window closed)."""

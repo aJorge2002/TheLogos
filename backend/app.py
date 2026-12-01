@@ -49,6 +49,8 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.state.started_at = time.monotonic()
     app.state.tools = default_tools()
     app.state.broker = ApprovalBroker()
+    app.state.workspace = config.data_dir / "workspace"  # where run_python / run_command run
+    app.state.workspace.mkdir(parents=True, exist_ok=True)
 
     # Refuse state-changing requests made by other websites (CSRF protection).
     app.add_middleware(OriginGuard, hosts=config.allowed_hosts, ports=(config.port, DEV_SERVER_PORT))

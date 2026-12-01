@@ -30,20 +30,41 @@ class _ToolLike(Protocol):
 class Decision:
     mode: Mode
     reason: str
+    kind: str = "rule"  # why it asks: rule (your setting), danger (safeguard), untrusted (after reading)
+    by: str = "policy"  # who allowed it: policy (your setting) or conversation (allowed for this conversation)
 
 
 def mode_for(tool: _ToolLike, permissions: Permissions) -> Mode:
     return permissions.tool_modes.get(tool.name) or DEFAULT_MODES.get(tool.risk, "ask")
 
 
-def decide(tool: _ToolLike, permissions: Permissions, *, tainted: bool) -> Decision:
+def decide(
+    tool: _ToolLike,
+    permissions: Permissions,
+    *,
+    tainted: bool,
+    danger: str | None = None,
+    granted: bool = False,
+) -> Decision:
+    """Allow, ask or deny one tool call.
+
+    Order matters: "never" always wins; then the safeguards — a destructive action, or any
+    non-read action after the model has read outside content — always ask, whatever the
+    setting and even if allowed for this conversation; then the setting itself.
+    """
     mode = mode_for(tool, permissions)
-    if mode == "allow" and tainted and tool.risk != "read":
-        # After reading outside content (a file, a web page), that content could be steering
-        # the model. Anything beyond reading then needs an explicit yes.
-        return Decision("ask", "This step follows untrusted content the model has read")
-    reasons = {"allow": "Allowed by your permission settings", "ask": "Your permission settings ask first", "deny": "Denied by your permission settings"}
-    return Decision(mode, reasons[mode])
+    if mode == "deny":
+        return Decision("deny", "Denied by your permission settings")
+    if danger:
+        return Decision("ask", f"Safeguard: this {danger}", kind="danger")
+    if tainted and tool.risk != "read":
+        # Outside content (a file, a web page) could be steering the model.
+        return Decision("ask", "Safeguard: this follows untrusted content the model has read", kind="untrusted")
+    if mode == "allow":
+        return Decision("allow", "Allowed by your permission settings")
+    if granted:
+        return Decision("allow", "You allowed this tool for this conversation", by="conversation")
+    return Decision("ask", "Your permission settings ask first")
 
 
 def offered_tools(tools: list[Any], permissions: Permissions) -> list[Any]:
