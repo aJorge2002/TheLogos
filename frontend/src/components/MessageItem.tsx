@@ -1,5 +1,6 @@
 import { memo } from "react";
 import type { Approval, Message } from "../api/types";
+import { AttachmentList } from "./Attachments";
 import { CopyButton, Markdown } from "./Markdown";
 import { ToolCallCard } from "./ToolCallCard";
 
@@ -33,10 +34,13 @@ export const MessageItem = memo(function MessageItem({
 }: Props) {
   if (message.role === "user") {
     return (
-      <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-lg border border-line bg-charcoal px-4 py-2.5 whitespace-pre-wrap text-ivory">
-          {message.content}
-        </div>
+      <div className="flex flex-col items-end gap-2">
+        {message.attachments && message.attachments.length > 0 && <AttachmentList attachments={message.attachments} />}
+        {message.content && (
+          <div className="max-w-[85%] rounded-lg border border-line bg-charcoal px-4 py-2.5 whitespace-pre-wrap text-ivory">
+            {message.content}
+          </div>
+        )}
       </div>
     );
   }

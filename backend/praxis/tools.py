@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Literal
 
@@ -14,6 +14,14 @@ Risk = Literal["read", "write", "execute", "network"]
 
 class ToolError(Exception):
     """A tool could not do what was asked. The message is shown to the model and the user."""
+
+
+@dataclass
+class ToolResult:
+    """A tool's answer, plus any library items it produced (shown in the chat)."""
+
+    text: str
+    attachments: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -29,7 +37,7 @@ class Tool:
     description: str
     parameters: dict[str, Any]
     risk: Risk
-    run: Callable[[dict[str, Any], ToolContext], Awaitable[str]]
+    run: Callable[[dict[str, Any], ToolContext], Awaitable["str | ToolResult"]]
     needs_roots: bool = False  # only offered once the user has allowed a folder
     untrusted_output: bool = False  # output is outside content (e.g. a file the model did not write)
 

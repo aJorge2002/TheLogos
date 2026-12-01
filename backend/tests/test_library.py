@@ -1,5 +1,6 @@
 """The Library of Alexandria: uploads, profiles, storage and model access."""
 
+from backend.mnemosyne.store import SCHEMA_VERSION
 import json
 import sqlite3
 
@@ -129,8 +130,8 @@ def test_profile_rejects_broken_json(tmp_path):
 # --- schema ---------------------------------------------------------------------------------
 
 
-def test_fresh_database_is_v3(tmp_path):
-    assert Mnemosyne(tmp_path / "logos.db").stats()["schema_version"] == 3
+def test_fresh_database_is_current(tmp_path):
+    assert Mnemosyne(tmp_path / "logos.db").stats()["schema_version"] == SCHEMA_VERSION
 
 
 def test_v2_database_is_migrated_with_a_backup(tmp_path):
@@ -140,11 +141,12 @@ def test_v2_database_is_migrated_with_a_backup(tmp_path):
     # Rewind to v2 to simulate an existing installation.
     conn = sqlite3.connect(path)
     conn.execute("DROP TABLE library_items")
+    conn.execute("ALTER TABLE messages DROP COLUMN attachments")  # added in v4
     conn.execute("PRAGMA user_version = 2")
     conn.commit()
     conn.close()
     reopened = Mnemosyne(path)
-    assert reopened.stats()["schema_version"] == 3
+    assert reopened.stats()["schema_version"] == SCHEMA_VERSION
     assert reopened.get_conversation(conv["id"])["title"] == "Kept"
     assert (tmp_path / "logos.v2-backup.db").exists()
 
@@ -260,7 +262,7 @@ async def test_python_can_analyse_a_dataset_with_pandas(client, app, tmp_path):
     item = upload(client, "scores.csv", CSV).json()["item"]
     context = ToolContext(sandbox=FileSandbox([]), workspace=tmp_path)
     code = f"import pandas as pd\ndf = pd.read_csv(r'{item['path']}')\nprint(df['score'].sum())"
-    result = await TOOLS["run_python"].run({"code": code}, context)
+    result = (await TOOLS["run_python"].run({"code": code}, context)).text
     assert "exit code 0" in result and "3" in result
 
 

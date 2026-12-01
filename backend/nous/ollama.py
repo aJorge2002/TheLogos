@@ -37,6 +37,8 @@ def _wire_message(message: ChatMessage) -> dict:
         ]
     if message.role == "tool" and message.tool_name:
         wire["tool_name"] = message.tool_name
+    if message.images:
+        wire["images"] = list(message.images)
     return wire
 
 
@@ -57,6 +59,7 @@ class OllamaProvider:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self._transport = transport
+        self._capabilities: dict[str, set[str]] = {}
 
     @property
     def local(self) -> bool:
@@ -68,6 +71,19 @@ class OllamaProvider:
             transport=self._transport,
             timeout=httpx.Timeout(read_timeout, connect=5.0),
         )
+
+    async def capabilities(self, model: str) -> set[str]:
+        """Ask Ollama what a model supports (vision, tools, thinking…). Cached per model."""
+        if model in self._capabilities:
+            return self._capabilities[model]
+        try:
+            async with self._client(10.0) as client:
+                response = await client.post("/api/show", json={"model": model})
+            found = set(response.json().get("capabilities") or []) if response.status_code == 200 else set()
+        except (httpx.HTTPError, ValueError):
+            return set()  # unknown — not cached, so it is asked again next time
+        self._capabilities[model] = found
+        return found
 
     async def list_models(self) -> list[ModelInfo]:
         try:

@@ -9,9 +9,9 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
-from backend.mnemosyne.library import FORMATS, MAX_BYTES, LibraryError
+from backend.mnemosyne.library import FORMATS, MAX_BYTES, MEDIA_TYPES, LibraryError
 
 router = APIRouter(prefix="/api/library", tags=["library"])
 
@@ -43,6 +43,26 @@ async def get_item(item_id: int, request: Request) -> dict[str, Any]:
     if item is None:
         raise HTTPException(status_code=404, detail=f"Library item {item_id} not found")
     return item
+
+
+@router.get("/{item_id}/file")
+async def get_file(item_id: int, request: Request, download: bool = False) -> FileResponse:
+    """The stored file. Images are shown inline; everything else is a download."""
+    library = request.app.state.library
+    item = library.get(item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail=f"Library item {item_id} not found")
+    path = library.path_of(item)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail=f"The file for '{item['name']}' is missing")
+    inline = item["kind"] == "image" and not download
+    return FileResponse(
+        path,
+        media_type=MEDIA_TYPES.get(item["format"], "application/octet-stream"),
+        filename=item["name"],
+        content_disposition_type="inline" if inline else "attachment",
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"},
+    )
 
 
 @router.delete("/{item_id}", status_code=204)

@@ -36,7 +36,7 @@ from backend.praxis.approvals import ApprovalBroker
 from backend.praxis.files import FileSandbox
 from backend.praxis.policy import Permissions, decide, offered_tools
 from backend.praxis.safeguards import assess
-from backend.praxis.tools import Tool, ToolContext, ToolError, validate_arguments
+from backend.praxis.tools import Tool, ToolContext, ToolError, ToolResult, validate_arguments
 
 log = logging.getLogger("logos.agent")
 
@@ -87,6 +87,44 @@ class ToolRuntime:
         return specs or None
 
 
+def with_attachments(history: list[dict[str, Any]], library: Any, vision: bool) -> list[dict[str, Any]]:
+    """Tell the model about attached files, and show it the latest images if it can see.
+
+    Every attachment is named in the message text with its library id and path, so any model
+    can refer to it (e.g. as a reference image for generate_image). Only the most recent
+    message with images carries the images themselves: sending every past image each turn would
+    flood the context.
+    """
+    latest_with_images = next(
+        (m["id"] for m in reversed(history) if m["role"] == "user" and any(a.get("kind") == "image" for a in m.get("attachments") or [])),
+        None,
+    )
+    prepared = []
+    for message in history:
+        attachments = message.get("attachments") or []
+        if message["role"] != "user" or not attachments or library is None:
+            prepared.append(message)
+            continue
+        notes, images = [], []
+        for attachment in attachments:
+            item = library.get(attachment["id"])
+            if item is None:
+                notes.append(f"[Attached: {attachment['name']} — no longer in the library]")
+                continue
+            notes.append(f"[Attached: {item['name']} — {item['kind']}, library item {item['id']}, path {item['path']}]")
+            if item["kind"] == "image" and message["id"] == latest_with_images:
+                if vision:
+                    try:
+                        images.append(library.image_base64(item))
+                    except OSError:
+                        notes.append(f"[{item['name']} could not be opened]")
+                else:
+                    notes.append("[This model cannot see images; it can still use them by library id, e.g. as a reference for generate_image.]")
+        text = "\n".join(filter(None, [message["content"].strip(), *notes]))
+        prepared.append({**message, "content": text, "images": images})
+    return prepared
+
+
 def _line(event: dict[str, Any]) -> str:
     return json.dumps(event, ensure_ascii=False) + "\n"
 
@@ -109,6 +147,7 @@ async def run_turn(
     system_prompt: str,
     max_messages: int,
     runtime: ToolRuntime | None,
+    vision: bool = False,
 ) -> AsyncIterator[str]:
     current_id: int = assistant["id"]
     content: list[str] = []
@@ -138,8 +177,11 @@ async def run_turn(
             content, thinking = [], []
             calls: list[ToolCall] = []
             stats: dict[str, Any] = {}
+            library = runtime.library if runtime else None
             context = build_context(
-                store.get_messages(conversation_id), system_prompt=system_prompt, max_messages=max_messages
+                with_attachments(store.get_messages(conversation_id), library, vision),
+                system_prompt=system_prompt,
+                max_messages=max_messages,
             )
 
             upstream = provider.stream_chat(model, context, options, tools=specs)
@@ -189,6 +231,7 @@ async def run_turn(
             for call in calls:
                 tool = runtime.find(call.name) if runtime else None
                 result, outcome, error = "", "ok", None
+                produced: list[dict[str, Any]] = []
 
                 if tool is None:
                     result, outcome, error = f"Error: no tool named '{call.name}' is available.", "error", "unknown tool"
@@ -244,7 +287,11 @@ async def run_turn(
                             started = time.monotonic()
                             try:
                                 with anyio.fail_after(TOOL_TIMEOUT_S):
-                                    result = _clip(await tool.run(call.arguments, ToolContext(runtime.sandbox, runtime.workspace, runtime.library)))  # type: ignore[union-attr]
+                                    output = await tool.run(call.arguments, ToolContext(runtime.sandbox, runtime.workspace, runtime.library))  # type: ignore[union-attr]
+                                    if isinstance(output, ToolResult):
+                                        result, produced = _clip(output.text), output.attachments
+                                    else:
+                                        result = _clip(output)
                                 if tool.untrusted_output:
                                     tainted = True
                             except ToolError as exc:
@@ -284,6 +331,7 @@ async def run_turn(
                     status="complete" if outcome == "ok" else "error",
                     tool_call_id=call.id,
                     tool_name=call.name,
+                    attachments=produced or None,
                 )
                 if error:
                     tool_message = store.update_message(tool_message["id"], error=error)

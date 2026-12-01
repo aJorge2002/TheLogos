@@ -126,6 +126,13 @@ async def stream_reply(
             log.info("Generation cancelled by client")
 
 
+async def _capabilities(provider: Provider, model: str) -> set[str]:
+    try:
+        return await provider.capabilities(model)
+    except Exception:  # capability discovery must never block a conversation
+        return set()
+
+
 def _title_from(content: str) -> str:
     first_line = " ".join(content.strip().splitlines()[0].split()) if content.strip() else ""
     return first_line if len(first_line) <= 60 else first_line[:59].rstrip() + "…"
@@ -143,15 +150,22 @@ async def send_message(
     conversation = store.get_conversation(conversation_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail=f"Conversation {conversation_id} not found")
-    if not body.content.strip():
+    library = request.app.state.library
+    attached = []
+    for item_id in body.attachments:
+        item = library.get(item_id)
+        if item is None:
+            raise HTTPException(status_code=422, detail=f"Attachment {item_id} is not in the library")
+        attached.append(library.attachment(item))
+    if not body.content.strip() and not attached:
         raise HTTPException(status_code=422, detail="Message must not be blank")
 
     settings = load_settings(store)
     provider, model = await resolve_model(registry, settings, body.provider, body.model)
 
-    user_message = store.add_message(conversation_id, "user", body.content)
+    user_message = store.add_message(conversation_id, "user", body.content, attachments=attached or None)
     if conversation["message_count"] == 0 and conversation["title"] == DEFAULT_TITLE:
-        store.rename_conversation(conversation_id, _title_from(body.content))
+        store.rename_conversation(conversation_id, _title_from(body.content or ", ".join(a["name"] for a in attached)))
     store.touch_conversation(conversation_id, provider.id, model)
     assistant = store.add_message(
         conversation_id, "assistant", "", status="streaming", provider=provider.id, model=model
@@ -186,6 +200,7 @@ async def send_message(
             system_prompt=settings.system_prompt,
             max_messages=settings.context_max_messages,
             runtime=runtime,
+            vision="vision" in await _capabilities(provider, model),
         ),
         media_type=NDJSON,
         headers=STREAM_HEADERS,

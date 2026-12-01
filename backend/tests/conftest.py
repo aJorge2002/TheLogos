@@ -33,12 +33,16 @@ class FakeProvider:
         self.list_error = list_error
         self.stream_error = stream_error
         self.tool_calls = []
+        self.capability_set = set()
         self.calls = []
         self.closed = 0
 
     @property
     def local(self):
         return True
+
+    async def capabilities(self, model):
+        return self.capability_set
 
     async def list_models(self):
         if self.list_error:

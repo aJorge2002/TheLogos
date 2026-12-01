@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
-import type { Approval, Conversation, Message, ModelInfo } from "../api/types";
+import type { Approval, Attachment, Conversation, Message, ModelInfo } from "../api/types";
 
 type MessageMap = Record<number, Message[]>;
 
@@ -108,8 +108,8 @@ export function useChat() {
 
   /** Send a message. Resolves to false if the message was not accepted (so the draft can be restored). */
   const send = useCallback(
-    async (content: string, model: ModelInfo): Promise<boolean> => {
-      if (streamingRef.current || !content.trim()) return false;
+    async (content: string, model: ModelInfo, attachments: Attachment[] = []): Promise<boolean> => {
+      if (streamingRef.current || (!content.trim() && attachments.length === 0)) return false;
       setError(null);
       setNotice(null);
 
@@ -130,7 +130,7 @@ export function useChat() {
       }
       const cid = conversationId;
 
-      const user = placeholder(cid, "user", content);
+      const user = { ...placeholder(cid, "user", content), attachments: attachments.length ? attachments : null };
       const assistant = placeholder(cid, "assistant", "", model);
       setMessages((prev) => ({ ...prev, [cid]: [...(prev[cid] ?? []), user, assistant] }));
 
@@ -162,7 +162,11 @@ export function useChat() {
       };
 
       try {
-        const stream = api.sendMessage(cid, { content, model: model.name, provider: model.provider }, controller.signal);
+        const stream = api.sendMessage(
+          cid,
+          { content, model: model.name, provider: model.provider, attachments: attachments.map((a) => a.id) },
+          controller.signal,
+        );
         for await (const event of stream) {
           switch (event.type) {
             case "start": {

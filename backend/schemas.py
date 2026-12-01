@@ -85,6 +85,7 @@ class MessageOut(BaseModel):
     tool_calls: list[dict[str, Any]] | None = None
     tool_call_id: str | None = None
     tool_name: str | None = None
+    attachments: list[dict[str, Any]] | None = None
     created_at: str
 
 
@@ -101,7 +102,8 @@ class ConversationRename(BaseModel):
 
 
 class SendMessageRequest(BaseModel):
-    content: str = Field(..., min_length=1, max_length=100_000)
+    content: str = Field("", max_length=100_000)
+    attachments: list[int] = Field(default_factory=list, max_length=8)  # library item ids
     model: str | None = Field(None, max_length=200)
     provider: str | None = Field(None, max_length=64)
 

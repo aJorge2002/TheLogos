@@ -33,6 +33,10 @@ from backend.nous.base import (
 def _wire_message(message: ChatMessage) -> dict:
     """OpenAI chat-completions message format, including tool calls and tool results."""
     wire: dict = {"role": message.role, "content": message.content}
+    if message.images:
+        wire["content"] = [{"type": "text", "text": message.content}] + [
+            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{image}"}} for image in message.images
+        ]
     if message.tool_calls:
         wire["tool_calls"] = [
             {
@@ -105,6 +109,9 @@ class OpenAICompatibleProvider:
     @property
     def has_api_key(self) -> bool:
         return bool(self._api_key)
+
+    async def capabilities(self, model: str) -> set[str]:
+        return set()  # the OpenAI protocol does not say; images are not sent unless known
 
     def _client(self, read_timeout: float) -> httpx.AsyncClient:
         headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}

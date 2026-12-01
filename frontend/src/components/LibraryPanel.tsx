@@ -8,7 +8,7 @@ import { ArrowLeftIcon, LibraryIcon, TrashIcon, UploadIcon } from "./icons";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-type Filter = "all" | "dataset" | "document";
+type Filter = "all" | "image" | "dataset" | "document";
 
 interface Upload {
   key: string;
@@ -20,6 +20,8 @@ interface Upload {
 
 /** One line describing an item's shape: rows × columns, pages, or words. */
 export function shapeOf(profile: LibraryProfile): string {
+  if (profile.width !== undefined && profile.height !== undefined) return `${profile.width} × ${profile.height} px`;
+  if (profile.family) return `${profile.family} ${profile.style ?? ""}`.trim();
   if (profile.columns && profile.rows !== undefined) {
     const rows = `${profile.rows.toLocaleString()} row${profile.rows === 1 ? "" : "s"}`;
     const columns = `${profile.column_count ?? profile.columns.length} column${profile.columns.length === 1 ? "" : "s"}`;
@@ -105,13 +107,20 @@ export function LibraryPanel() {
   const items = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return (listing?.items ?? []).filter(
-      (item) => (filter === "all" || item.kind === filter) && (!needle || item.name.toLowerCase().includes(needle)),
+      (item) =>
+        (filter === "all" || item.kind === filter || (filter === "document" && item.kind === "font")) &&
+        (!needle || item.name.toLowerCase().includes(needle) || String(item.meta?.prompt ?? "").toLowerCase().includes(needle)),
     );
   }, [listing, query, filter]);
 
   const counts = useMemo(() => {
     const all = listing?.items ?? [];
-    return { all: all.length, dataset: all.filter((i) => i.kind === "dataset").length, document: all.filter((i) => i.kind === "document").length };
+    return {
+      all: all.length,
+      image: all.filter((i) => i.kind === "image").length,
+      dataset: all.filter((i) => i.kind === "dataset").length,
+      document: all.filter((i) => i.kind === "document" || i.kind === "font").length,
+    };
   }, [listing]);
 
   if (selected) {
@@ -171,7 +180,8 @@ export function LibraryPanel() {
           }}
         />
         <p className="mt-2 text-xs text-muted">
-          Data sets: CSV, TSV, Excel (.xlsx), JSON · Documents: PDF, Markdown, text · up to{" "}
+          Images: PNG, JPG, WebP · Data sets: CSV, TSV, Excel (.xlsx), JSON · Documents: PDF, Markdown, text · Fonts:
+          TTF, OTF · up to{" "}
           {formatBytes(listing?.max_bytes ?? 50 * 1024 * 1024)} each
         </p>
       </div>
@@ -216,7 +226,7 @@ export function LibraryPanel() {
           aria-label="Search the library"
         />
         <div className="flex gap-1" role="group" aria-label="Filter">
-          {(["all", "dataset", "document"] as const).map((f) => (
+          {(["all", "image", "dataset", "document"] as const).map((f) => (
             <button
               key={f}
               type="button"
@@ -226,7 +236,7 @@ export function LibraryPanel() {
                 filter === f ? "border-bronze text-ivory" : "border-line text-muted hover:text-parchment"
               }`}
             >
-              {{ all: "All", dataset: "Data sets", document: "Documents" }[f]} ({counts[f]})
+              {{ all: "All", image: "Images", dataset: "Data sets", document: "Documents" }[f]} ({counts[f]})
             </button>
           ))}
         </div>
@@ -247,11 +257,23 @@ export function LibraryPanel() {
           {items.map((item) => (
             <li key={item.id} className="group flex items-center gap-3 px-3 py-2 hover:bg-charcoal/50">
               <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => setSelected(item)}>
-                <span className="w-12 shrink-0 rounded border border-line py-0.5 text-center font-mono text-[0.65rem] text-bronze uppercase">
-                  {item.format === "markdown" ? "md" : item.format === "text" ? "txt" : item.format}
-                </span>
+                {item.kind === "image" ? (
+                  <img
+                    src={api.libraryFileUrl(item.id)}
+                    alt=""
+                    loading="lazy"
+                    className="h-12 w-12 shrink-0 rounded border border-line object-cover"
+                  />
+                ) : (
+                  <span className="w-12 shrink-0 rounded border border-line py-0.5 text-center font-mono text-[0.65rem] text-bronze uppercase">
+                    {item.format === "markdown" ? "md" : item.format === "text" ? "txt" : item.format}
+                  </span>
+                )}
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm text-ivory">{item.name}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="truncate text-sm text-ivory">{item.name}</span>
+                    {item.origin === "generated" && <span className="shrink-0 text-[0.65rem] text-bronze">Created by The Logos</span>}
+                  </span>
                   <span className="block text-xs text-muted">
                     {shapeOf(item.profile)} · {formatBytes(item.size_bytes)} · {relativeTime(item.created_at)}
                   </span>
@@ -333,15 +355,43 @@ function ItemDetail({ item, onBack, onDelete }: { item: LibraryItem; onBack: () 
       <div>
         <h3 className="font-serif text-xl break-all text-ivory">{item.name}</h3>
         <p className="text-xs text-muted">
-          {item.kind === "dataset" ? "Data set" : "Document"} · {shapeOf(profile)}
+          {{ dataset: "Data set", document: "Document", image: "Image", font: "Font" }[item.kind]} · {shapeOf(profile)}
+          {item.origin === "generated" ? " · Created by The Logos" : ""}
         </p>
       </div>
+
+      {item.kind === "image" && (
+        <a href={api.libraryFileUrl(item.id)} target="_blank" rel="noopener noreferrer" title="Open full size">
+          <img
+            src={api.libraryFileUrl(item.id)}
+            alt={item.name}
+            className="max-h-[32rem] w-auto max-w-full rounded-md border border-line bg-ash object-contain"
+          />
+        </a>
+      )}
+
+      {item.meta && (
+        <div className="rounded-md border border-line bg-obsidian/60 px-4 py-2">
+          {Object.entries(item.meta)
+            .filter(([key]) => key !== "source")
+            .map(([key, value]) => (
+              <Fact key={key} label={key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())}>
+                {typeof value === "string" ? value : JSON.stringify(value)}
+              </Fact>
+            ))}
+        </div>
+      )}
 
       <div className="rounded-md border border-line bg-obsidian/60 px-4 py-2">
         <Fact label="Format">{item.format.toUpperCase()}{profile.encoding ? ` · ${profile.encoding}` : ""}</Fact>
         <Fact label="Size">{formatBytes(item.size_bytes)}</Fact>
         <Fact label="Added">{new Date(item.created_at).toLocaleString()}</Fact>
         {profile.title && <Fact label="Title">{profile.title}</Fact>}
+        <Fact label="File">
+          <a className="text-bronze-bright underline underline-offset-2" href={api.libraryFileUrl(item.id, true)}>
+            Download
+          </a>
+        </Fact>
         <Fact label="Stored at">
           <span className="font-mono text-xs">{item.path}</span> <CopyButton text={item.path} label="Copy path" />
         </Fact>

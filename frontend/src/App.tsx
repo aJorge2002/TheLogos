@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Conversation } from "./api/types";
+import { api } from "./api/client";
+import type { Attachment, Conversation } from "./api/types";
 import { ChatView } from "./components/ChatView";
 import { Composer } from "./components/Composer";
 import { ConfirmDialog } from "./components/Dialog";
@@ -26,6 +27,8 @@ export default function App() {
   const chat = useChat();
   const [selectedModel, setSelectedModel] = useState<string | null>(readStoredModel);
   const [draft, setDraft] = useState("");
+  const [draftAttachments, setDraftAttachments] = useState<Attachment[]>([]);
+  const [attaching, setAttaching] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Conversation | null>(null);
@@ -85,12 +88,36 @@ export default function App() {
         : "No model available — is Ollama running?"
       : undefined;
 
+  /** Attaching saves each file to the Library of Alexandria, then references it. */
+  async function handleAttach(files: File[]) {
+    setAttaching((n) => n + files.length);
+    for (const file of files) {
+      try {
+        const { item } = await api.uploadToLibrary(file);
+        setDraftAttachments((current) =>
+          current.some((a) => a.id === item.id)
+            ? current
+            : [...current, { id: item.id, name: item.name, kind: item.kind, format: item.format }],
+        );
+      } catch (e) {
+        chat.setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setAttaching((n) => n - 1);
+      }
+    }
+  }
+
   async function handleSend() {
     if (!activeModel) return;
     const text = draft;
     setDraft("");
-    const accepted = await chat.send(text, activeModel);
-    if (!accepted) setDraft((current) => current || text);
+    const files = draftAttachments;
+    setDraftAttachments([]);
+    const accepted = await chat.send(text, activeModel, files);
+    if (!accepted) {
+      setDraft((current) => current || text);
+      setDraftAttachments((current) => (current.length ? current : files));
+    }
   }
 
   async function confirmDelete() {
@@ -226,6 +253,10 @@ export default function App() {
           streaming={chat.isStreaming}
           disabled={!!disabledReason}
           disabledReason={disabledReason}
+          attachments={draftAttachments}
+          onAttach={(files) => void handleAttach(files)}
+          onRemoveAttachment={(a) => setDraftAttachments((current) => current.filter((x) => x.id !== a.id))}
+          attaching={attaching}
         />
       </main>
 

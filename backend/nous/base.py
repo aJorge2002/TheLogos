@@ -62,6 +62,7 @@ class ChatMessage:
     tool_calls: tuple[ToolCall, ...] = ()
     tool_name: str | None = None
     tool_call_id: str | None = None
+    images: tuple[str, ...] = ()  # base64-encoded images, for models that can see
 
 
 @dataclass(frozen=True)
@@ -147,6 +148,10 @@ class Provider(Protocol):
     def local(self) -> bool: ...
 
     async def list_models(self) -> list[ModelInfo]: ...
+
+    async def capabilities(self, model: str) -> set[str]:
+        """What the model can do (e.g. "vision", "tools"); empty when unknown."""
+        ...
 
     def stream_chat(
         self,

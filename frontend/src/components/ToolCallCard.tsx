@@ -1,4 +1,5 @@
 import type { Approval, Message, ToolCall } from "../api/types";
+import { AttachmentList } from "./Attachments";
 import { CodeBlock } from "./Markdown";
 
 const LABELS: Record<string, { title: string; ask: string }> = {
@@ -120,6 +121,12 @@ export function ToolCallCard({ call, result, approval, deciding, live, onDecide 
               Allow once
             </button>
           </div>
+        </div>
+      )}
+
+      {result?.attachments && result.attachments.length > 0 && (
+        <div className="mt-2">
+          <AttachmentList attachments={result.attachments} size="large" />
         </div>
       )}
 

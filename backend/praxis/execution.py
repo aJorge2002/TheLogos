@@ -24,7 +24,35 @@ from typing import Any, Mapping
 import anyio
 from anyio.abc import ByteReceiveStream
 
-from backend.praxis.tools import ToolContext, ToolError
+from backend.praxis.tools import ToolContext, ToolError, ToolResult
+
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+
+
+def _image_snapshot(workspace: Path) -> dict[Path, float]:
+    return {
+        path: path.stat().st_mtime
+        for path in workspace.rglob("*")
+        if path.suffix.lower() in IMAGE_SUFFIXES and ".logos" not in path.parts and path.is_file()
+    }
+
+
+def _collect_images(context: ToolContext, before: dict[Path, float], tool: str, report: str) -> ToolResult:
+    """Images the run created or changed are saved to the Library and shown in the chat."""
+    if context.library is None or context.workspace is None:
+        return ToolResult(report)
+    attachments, notes = [], []
+    for path, mtime in sorted(_image_snapshot(context.workspace).items()):
+        if before.get(path) == mtime:
+            continue
+        try:
+            item = context.library.add_generated(path, path.name, {"tool": tool, "source": str(path)})
+        except Exception as exc:  # an unreadable image must not hide the run's output
+            notes.append(f"Could not save {path.name} to the Library: {exc}")
+            continue
+        attachments.append(context.library.attachment(item))
+        notes.append(f"Saved {path.name} to the Library (library item {item['id']}); it is shown to the user.")
+    return ToolResult("\n".join([report, *notes]), attachments)
 
 TIMEOUT_S = 60.0
 MAX_OUTPUT_CHARS = 20_000
@@ -109,7 +137,7 @@ def _workspace(context: ToolContext) -> Path:
     return context.workspace
 
 
-async def run_python(arguments: dict[str, Any], context: ToolContext) -> str:
+async def run_python(arguments: dict[str, Any], context: ToolContext) -> ToolResult:
     code: str = arguments["code"]
     if len(code) > MAX_CODE_CHARS:
         raise ToolError(f"The script is longer than {MAX_CODE_CHARS:,} characters")
@@ -123,12 +151,14 @@ async def run_python(arguments: dict[str, Any], context: ToolContext) -> str:
         argv = [sys.executable, "-I", "-X", "utf8", str(script)]
         # Agg: matplotlib draws to files (plt.savefig) and plt.show() returns instead of waiting.
         env = {**scrubbed_environment(), "MPLBACKEND": "Agg"}
-        return await run_bounded(argv, cwd=workspace, env=env, timeout=TIMEOUT_S)
+        before = _image_snapshot(workspace)
+        report = await run_bounded(argv, cwd=workspace, env=env, timeout=TIMEOUT_S)
+        return _collect_images(context, before, "run_python", report)
     finally:
         script.unlink(missing_ok=True)
 
 
-async def run_command(arguments: dict[str, Any], context: ToolContext) -> str:
+async def run_command(arguments: dict[str, Any], context: ToolContext) -> ToolResult:
     command: str = arguments["command"]
     if len(command) > MAX_COMMAND_CHARS:
         raise ToolError(f"The command is longer than {MAX_COMMAND_CHARS:,} characters")
@@ -136,4 +166,6 @@ async def run_command(arguments: dict[str, Any], context: ToolContext) -> str:
     shell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
     utf8 = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $ProgressPreference = 'SilentlyContinue'; "
     argv = [str(shell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", utf8 + command]
-    return await run_bounded(argv, cwd=workspace, env=scrubbed_environment(), timeout=TIMEOUT_S)
+    before = _image_snapshot(workspace)
+    report = await run_bounded(argv, cwd=workspace, env=scrubbed_environment(), timeout=TIMEOUT_S)
+    return _collect_images(context, before, "run_command", report)

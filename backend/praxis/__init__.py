@@ -19,7 +19,7 @@ from backend.praxis.policy import (
     offered_tools,
     save_permissions,
 )
-from backend.praxis.tools import Tool, ToolContext, ToolError, validate_arguments
+from backend.praxis.tools import Tool, ToolContext, ToolError, ToolResult, validate_arguments
 
 __all__ = [
     "DEFAULT_MODES",
@@ -31,6 +31,7 @@ __all__ = [
     "Tool",
     "ToolContext",
     "ToolError",
+    "ToolResult",
     "decide",
     "default_tools",
     "is_protected",

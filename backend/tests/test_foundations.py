@@ -5,7 +5,7 @@ import sqlite3
 import pytest
 
 from backend.mnemosyne import Mnemosyne
-from backend.mnemosyne.store import SCHEMA_V1
+from backend.mnemosyne.store import SCHEMA_V1, SCHEMA_VERSION
 
 
 def make_v1_database(path):
@@ -27,7 +27,7 @@ def make_v1_database(path):
 
 def test_fresh_database_is_current(tmp_path):
     store = Mnemosyne(tmp_path / "logos.db")
-    assert store.stats()["schema_version"] == 3  # current schema
+    assert store.stats()["schema_version"] == SCHEMA_VERSION
 
 
 def test_v1_database_is_migrated_without_losing_data(tmp_path):
@@ -35,7 +35,7 @@ def test_v1_database_is_migrated_without_losing_data(tmp_path):
     make_v1_database(path)
 
     store = Mnemosyne(path)
-    assert store.stats()["schema_version"] == 3  # migrated through v2 to the current schema
+    assert store.stats()["schema_version"] == SCHEMA_VERSION
     assert store.get_conversation(7)["title"] == "Old"
     messages = store.get_messages(7)
     assert [(m["id"], m["role"], m["content"], m["status"]) for m in messages] == [
@@ -72,7 +72,7 @@ def test_migration_is_idempotent(tmp_path):
     make_v1_database(path)
     Mnemosyne(path)
     store = Mnemosyne(path)  # reopening must not migrate again or duplicate anything
-    assert store.stats()["schema_version"] == 3
+    assert store.stats()["schema_version"] == SCHEMA_VERSION
     assert store.stats()["messages"] == 2
 
 

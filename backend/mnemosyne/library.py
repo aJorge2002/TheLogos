@@ -36,8 +36,27 @@ FORMATS: dict[str, tuple[str, str]] = {
     ".md": ("document", "markdown"),
     ".markdown": ("document", "markdown"),
     ".pdf": ("document", "pdf"),
+    ".png": ("image", "png"),
+    ".jpg": ("image", "jpeg"),
+    ".jpeg": ("image", "jpeg"),
+    ".webp": ("image", "webp"),
+    ".ttf": ("font", "ttf"),
+    ".otf": ("font", "otf"),
 }
-_HINTS = {".xls": "Save it as .xlsx (Excel → Save As) and upload that instead."}
+MEDIA_TYPES = {
+    "png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp", "pdf": "application/pdf",
+    "csv": "text/csv", "tsv": "text/tab-separated-values", "json": "application/json",
+    "jsonl": "application/x-ndjson", "text": "text/plain", "markdown": "text/markdown",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "ttf": "font/ttf", "otf": "font/otf",
+}
+MAX_IMAGE_PIXELS = 64_000_000  # refuses decompression bombs
+_HINTS = {
+    ".xls": "Save it as .xlsx (Excel → Save As) and upload that instead.",
+    ".gif": "Convert it to PNG or WebP first.",
+    ".svg": "Export it as PNG first (SVG files can carry scripts).",
+    ".heic": "Export it as JPEG first.",
+}
 
 
 class LibraryError(Exception):
@@ -219,6 +238,37 @@ def _profile_pdf(path: Path) -> dict[str, Any]:
     return {"pages": pages, "title": title, "preview": text.strip()[:PREVIEW_CHARS]}
 
 
+def _profile_image(path: Path) -> dict[str, Any]:
+    from PIL import Image, UnidentifiedImageError
+
+    Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+    try:
+        with Image.open(path) as image:
+            image.verify()  # structural check without decoding everything
+        with Image.open(path) as image:
+            width, height = image.size
+            return {
+                "width": width,
+                "height": height,
+                "mode": image.mode,
+                "has_alpha": "A" in image.getbands(),
+            }
+    except Image.DecompressionBombError:
+        raise LibraryError(f"'{path.name}' is too large to open safely") from None
+    except (UnidentifiedImageError, OSError, SyntaxError) as exc:
+        raise LibraryError(f"'{path.name}' is not a readable image: {exc}") from None
+
+
+def _profile_font(path: Path) -> dict[str, Any]:
+    from PIL import ImageFont
+
+    try:
+        family, style = ImageFont.truetype(str(path), 24).getname()
+    except OSError as exc:
+        raise LibraryError(f"'{path.name}' is not a readable font: {exc}") from None
+    return {"family": family, "style": style}
+
+
 def profile_file(path: Path, fmt: str) -> dict[str, Any]:
     """Describe a file so that a person or a model can understand it at a glance."""
     if fmt == "csv":
@@ -233,6 +283,10 @@ def profile_file(path: Path, fmt: str) -> dict[str, Any]:
         profile = _profile_document(path, markdown=fmt == "markdown")
     elif fmt == "pdf":
         profile = _profile_pdf(path)
+    elif fmt in ("png", "jpeg", "webp"):
+        profile = _profile_image(path)
+    elif fmt in ("ttf", "otf"):
+        profile = _profile_font(path)
     else:
         raise LibraryError(f"Unknown format {fmt}")
     return {"format": fmt, **profile}
@@ -252,6 +306,43 @@ class Library:
 
     def describe(self, item: dict[str, Any]) -> dict[str, Any]:
         return {**item, "path": str(self.path_of(item))}
+
+    @staticmethod
+    def attachment(item: dict[str, Any]) -> dict[str, Any]:
+        """The compact reference stored on messages."""
+        return {"id": item["id"], "name": item["name"], "kind": item["kind"], "format": item["format"]}
+
+    def image_base64(self, item: dict[str, Any], max_side: int = 1024) -> str:
+        """The image, downscaled to fit max_side, as base64 PNG — for models that can see."""
+        import base64
+        import io
+
+        from PIL import Image
+
+        with Image.open(self.path_of(item)) as image:
+            image = image.convert("RGBA" if "A" in image.getbands() else "RGB")
+            image.thumbnail((max_side, max_side))
+            buffer = io.BytesIO()
+            image.save(buffer, "PNG")
+        return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+    def add_generated(self, source: Path, name: str, meta: dict[str, Any]) -> dict[str, Any]:
+        """Store a file The Logos made (an image, a chart) as a library item."""
+        name = clean_name(name)
+        kind, fmt = classify(name)
+        data = Path(source).read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        existing = self.store.find_library_item(digest)
+        if existing:
+            return self.describe(existing)
+        profile = profile_file(Path(source), fmt)
+        stored_name = f"{secrets.token_hex(6)}-{name}"
+        (self.folder / stored_name).write_bytes(data)
+        item = self.store.add_library_item(
+            name=name, stored_name=stored_name, kind=kind, fmt=fmt, size_bytes=len(data),
+            sha256=digest, profile=profile, origin="generated", meta=meta,
+        )
+        return self.describe(item)
 
     async def add(self, raw_name: str, chunks: AsyncIterator[bytes]) -> tuple[dict[str, Any], bool]:
         """Store an upload. Returns (item, created); an identical file returns the existing item."""

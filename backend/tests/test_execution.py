@@ -87,39 +87,39 @@ async def test_write_needs_an_allowed_folder(tmp_path):
 
 
 async def test_python_runs_in_the_workspace(ctx):
-    result = await TOOLS["run_python"].run({"code": "import os\nprint(os.getcwd())\nprint(6 * 7)"}, ctx)
+    result = (await TOOLS["run_python"].run({"code": "import os\nprint(os.getcwd())\nprint(6 * 7)"}, ctx)).text
     assert "exit code 0" in result
     assert "42" in result
     assert str(ctx.workspace) in result
 
 
 async def test_python_reports_errors(ctx):
-    result = await TOOLS["run_python"].run({"code": "raise ValueError('boom')"}, ctx)
+    result = (await TOOLS["run_python"].run({"code": "raise ValueError('boom')"}, ctx)).text
     assert "exit code 1" in result
     assert "ValueError: boom" in result
 
 
 async def test_python_handles_unicode(ctx):
-    result = await TOOLS["run_python"].run({"code": "print('λόγος ✓')"}, ctx)
+    result = (await TOOLS["run_python"].run({"code": "print('λόγος ✓')"}, ctx)).text
     assert "λόγος ✓" in result
 
 
 async def test_python_cannot_wait_for_input(ctx):
-    result = await TOOLS["run_python"].run({"code": "input('name? ')"}, ctx)
+    result = (await TOOLS["run_python"].run({"code": "input('name? ')"}, ctx)).text
     assert "EOFError" in result
 
 
 async def test_python_times_out_and_is_killed(ctx, monkeypatch):
     monkeypatch.setattr("backend.praxis.execution.TIMEOUT_S", 1.5)
     started = time.monotonic()
-    result = await TOOLS["run_python"].run({"code": "import time\nprint('start', flush=True)\ntime.sleep(30)"}, ctx)
+    result = (await TOOLS["run_python"].run({"code": "import time\nprint('start', flush=True)\ntime.sleep(30)"}, ctx)).text
     assert time.monotonic() - started < 10
     assert "timed out" in result
     assert "start" in result
 
 
 async def test_python_output_is_capped(ctx):
-    result = await TOOLS["run_python"].run({"code": "print('x' * 200_000)"}, ctx)
+    result = (await TOOLS["run_python"].run({"code": "print('x' * 200_000)"}, ctx)).text
     assert len(result) < 25_000
     assert "output truncated" in result
 
@@ -127,7 +127,7 @@ async def test_python_output_is_capped(ctx):
 async def test_python_does_not_see_secrets(ctx, monkeypatch):
     monkeypatch.setenv("LOGOS_OPENAI_API_KEY", "sk-should-not-leak")
     monkeypatch.setenv("GITHUB_TOKEN", "ghp-should-not-leak")
-    result = await TOOLS["run_python"].run({"code": "import os\nprint(sorted(os.environ))"}, ctx)
+    result = (await TOOLS["run_python"].run({"code": "import os\nprint(sorted(os.environ))"}, ctx)).text
     assert "LOGOS_OPENAI_API_KEY" not in result
     assert "GITHUB_TOKEN" not in result
     assert "PATH" in result
@@ -150,7 +150,7 @@ def test_scrubbed_environment():
 
 @pytest.mark.skipif(os.name != "nt", reason="run_command uses Windows PowerShell")
 async def test_command_runs_powershell_in_the_workspace(ctx):
-    result = await TOOLS["run_command"].run({"command": "(Get-Location).Path; 'λόγος'; 2 + 3"}, ctx)
+    result = (await TOOLS["run_command"].run({"command": "(Get-Location).Path; 'λόγος'; 2 + 3"}, ctx)).text
     assert "exit code 0" in result
     assert str(ctx.workspace) in result
     assert "λόγος" in result
@@ -159,7 +159,7 @@ async def test_command_runs_powershell_in_the_workspace(ctx):
 
 @pytest.mark.skipif(os.name != "nt", reason="run_command uses Windows PowerShell")
 async def test_command_reports_failures(ctx):
-    result = await TOOLS["run_command"].run({"command": "Get-Item C:\\does-not-exist-logos"}, ctx)
+    result = (await TOOLS["run_command"].run({"command": "Get-Item C:\\does-not-exist-logos"}, ctx)).text
     assert "exit code 1" in result
     assert "does-not-exist-logos" in result
 
@@ -168,7 +168,7 @@ async def test_command_reports_failures(ctx):
 async def test_command_times_out_and_is_killed(ctx, monkeypatch):
     monkeypatch.setattr("backend.praxis.execution.TIMEOUT_S", 1.5)
     started = time.monotonic()
-    result = await TOOLS["run_command"].run({"command": "Start-Sleep -Seconds 30"}, ctx)
+    result = (await TOOLS["run_command"].run({"command": "Start-Sleep -Seconds 30"}, ctx)).text
     assert time.monotonic() - started < 10
     assert "timed out" in result
 

@@ -3,6 +3,7 @@
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
+from backend.mnemosyne.store import SCHEMA_VERSION
 from backend.nous import ProviderRegistry, ProviderUnavailable
 from backend.tests.conftest import FakeProvider
 
@@ -57,7 +58,7 @@ def test_status_ok(client):
     assert body["providers"][0]["reachable"] is True
     assert body["providers"][0]["model_count"] == 2
     assert body["storage"]["status"] == "ok"
-    assert body["storage"]["schema_version"] == 3
+    assert body["storage"]["schema_version"] == SCHEMA_VERSION
     assert body["default_provider"] == "ollama"
     assert body["settings"]["context_max_messages"] == 20
 

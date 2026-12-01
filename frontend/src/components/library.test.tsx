@@ -23,6 +23,8 @@ const dataset: LibraryItem = {
   format: "csv",
   size_bytes: 2048,
   sha256: "x",
+  origin: "upload",
+  meta: null,
   created_at: "2026-12-01T10:00:00Z",
   path: "C:\\Logos\\data\\library\\abc-sales.csv",
   profile: {

@@ -98,6 +98,7 @@ export const api = {
 
   library: () => json<LibraryListing>("/api/library"),
   libraryItem: (id: number) => json<LibraryItem>(`/api/library/${id}`),
+  libraryFileUrl: (id: number, download = false) => `/api/library/${id}/file${download ? "?download=1" : ""}`,
   deleteLibraryItem: async (id: number) => {
     await send(`/api/library/${id}`, { method: "DELETE" });
   },
@@ -106,7 +107,7 @@ export const api = {
   /** Send a message and stream the reply. Abort the signal to stop generation. */
   async *sendMessage(
     conversationId: number,
-    body: { content: string; model?: string; provider?: string },
+    body: { content: string; model?: string; provider?: string; attachments?: number[] },
     signal: AbortSignal,
   ): AsyncGenerator<StreamEvent> {
     const response = await send(`/api/conversations/${conversationId}/messages`, {

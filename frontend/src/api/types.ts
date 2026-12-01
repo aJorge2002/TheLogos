@@ -28,7 +28,16 @@ export interface Message {
   /** Tool messages: which call this result answers, and the tool that produced it. */
   tool_call_id?: string | null;
   tool_name?: string | null;
+  /** Library items attached by the user, or produced by a tool (e.g. a chart). */
+  attachments?: Attachment[] | null;
   created_at: string;
+}
+
+export interface Attachment {
+  id: number;
+  name: string;
+  kind: LibraryItem["kind"];
+  format: string;
 }
 
 export interface ConversationDetail extends Conversation {
@@ -206,17 +215,25 @@ export interface LibraryProfile {
   words?: number;
   characters?: number;
   headings?: string[];
+  width?: number;
+  height?: number;
+  has_alpha?: boolean;
+  family?: string;
+  style?: string;
 }
 
 export interface LibraryItem {
   id: number;
   name: string;
   stored_name: string;
-  kind: "dataset" | "document";
+  kind: "dataset" | "document" | "image" | "font";
   format: string;
   size_bytes: number;
   sha256: string;
   profile: LibraryProfile;
+  /** "generated": made by The Logos (an image, a chart); meta says how. */
+  origin: "upload" | "generated";
+  meta: Record<string, unknown> | null;
   created_at: string;
   path: string;
 }

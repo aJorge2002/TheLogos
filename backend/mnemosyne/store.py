@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 DEFAULT_TITLE = "New conversation"
 MAX_TITLE_LENGTH = 200
 
@@ -134,7 +134,33 @@ PRAGMA user_version = 3;
 COMMIT;
 """
 
-_JSON_MESSAGE_FIELDS = ("tool_calls",)
+# V4: images and fonts in the library, items created by The Logos (origin + meta), and
+# attachments on messages (reference images, files, generated images).
+_MIGRATE_V4 = """
+BEGIN;
+CREATE TABLE library_items_v4 (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,
+    stored_name  TEXT NOT NULL UNIQUE,
+    kind         TEXT NOT NULL CHECK (kind IN ('dataset', 'document', 'image', 'font')),
+    format       TEXT NOT NULL,
+    size_bytes   INTEGER NOT NULL,
+    sha256       TEXT NOT NULL UNIQUE,
+    profile      TEXT NOT NULL,
+    origin       TEXT NOT NULL DEFAULT 'upload' CHECK (origin IN ('upload', 'generated')),
+    meta         TEXT,                   -- JSON: how a generated item was made (tool, prompt…)
+    created_at   TEXT NOT NULL
+);
+INSERT INTO library_items_v4 (id, name, stored_name, kind, format, size_bytes, sha256, profile, created_at)
+    SELECT id, name, stored_name, kind, format, size_bytes, sha256, profile, created_at FROM library_items;
+DROP TABLE library_items;
+ALTER TABLE library_items_v4 RENAME TO library_items;
+ALTER TABLE messages ADD COLUMN attachments TEXT;   -- JSON list of {id, name, kind, format}
+PRAGMA user_version = 4;
+COMMIT;
+"""
+
+_JSON_MESSAGE_FIELDS = ("tool_calls", "attachments")
 
 
 def utcnow() -> str:
@@ -201,6 +227,11 @@ class Mnemosyne:
                 if not fresh:
                     self._backup(conn, version)
                 conn.executescript(_MIGRATE_V3)
+                version = 3
+            if version < 4:
+                if not fresh:
+                    self._backup(conn, version)
+                conn.executescript(_MIGRATE_V4)
         finally:
             conn.close()
 
@@ -287,6 +318,7 @@ class Mnemosyne:
         tool_calls: list[dict[str, Any]] | None = None,
         tool_call_id: str | None = None,
         tool_name: str | None = None,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         if role not in ROLES:
             raise ValueError(f"Invalid role: {role!r}")
@@ -301,8 +333,8 @@ class Mnemosyne:
                 raise LookupError(f"Conversation {conversation_id} not found")
             cursor = conn.execute(
                 "INSERT INTO messages (conversation_id, role, content, status, provider, model, "
-                "tool_calls, tool_call_id, tool_name, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "tool_calls, tool_call_id, tool_name, attachments, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     conversation_id,
                     role,
@@ -313,6 +345,7 @@ class Mnemosyne:
                     json.dumps(tool_calls) if tool_calls else None,
                     tool_call_id,
                     tool_name,
+                    json.dumps(attachments) if attachments else None,
                     now,
                 ),
             )
@@ -450,6 +483,7 @@ class Mnemosyne:
     def _library_item(row: sqlite3.Row) -> dict[str, Any]:
         item = dict(row)
         item["profile"] = json.loads(item["profile"])
+        item["meta"] = json.loads(item["meta"]) if item.get("meta") else None
         return item
 
     def add_library_item(
@@ -462,12 +496,18 @@ class Mnemosyne:
         size_bytes: int,
         sha256: str,
         profile: dict[str, Any],
+        origin: str = "upload",
+        meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         with self._connect() as conn:
             cursor = conn.execute(
-                "INSERT INTO library_items (name, stored_name, kind, format, size_bytes, sha256, profile, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (name, stored_name, kind, fmt, size_bytes, sha256, json.dumps(profile, ensure_ascii=False), utcnow()),
+                "INSERT INTO library_items (name, stored_name, kind, format, size_bytes, sha256, profile, origin, meta, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    name, stored_name, kind, fmt, size_bytes, sha256,
+                    json.dumps(profile, ensure_ascii=False), origin,
+                    json.dumps(meta, ensure_ascii=False) if meta else None, utcnow(),
+                ),
             )
             row = conn.execute("SELECT * FROM library_items WHERE id = ?", (cursor.lastrowid,)).fetchone()
         return self._library_item(row)

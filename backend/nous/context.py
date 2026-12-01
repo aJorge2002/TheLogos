@@ -32,6 +32,7 @@ def _to_chat(message: dict[str, Any]) -> ChatMessage:
         tool_calls=calls,
         tool_name=message.get("tool_name"),
         tool_call_id=message.get("tool_call_id"),
+        images=tuple(message.get("images") or ()),
     )
 
 
