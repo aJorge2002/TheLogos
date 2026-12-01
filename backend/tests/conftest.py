@@ -47,17 +47,23 @@ class FakeProvider:
 
     async def stream_chat(self, model, messages, options, tools=None):
         self.calls.append({"model": model, "messages": messages, "options": options, "tools": tools})
+        # A script plays one model step per call: {"chunks": [...], "tool_calls": [...], "error": exc}.
+        step = self.script.pop(0) if getattr(self, "script", None) else {}
+        if isinstance(step.get("error"), Exception):
+            raise step["error"]
+        chunks = step.get("chunks", self.chunks if not step else [])
+        tool_calls = step.get("tool_calls", self.tool_calls if not step else [])
         try:
             for text in self.thinking:
                 yield StreamEvent("thinking", text)
-            for text in self.chunks:
+            for text in chunks:
                 await anyio.sleep(0)
                 yield StreamEvent("content", text)
-            for call in self.tool_calls:
+            for call in tool_calls:
                 yield StreamEvent("tool_call", tool_call=call)
             if self.stream_error:
                 raise self.stream_error
-            yield StreamEvent("done", stats={"eval_count": len(self.chunks)})
+            yield StreamEvent("done", stats={"eval_count": len(chunks)})
         finally:
             self.closed += 1
 

@@ -10,12 +10,13 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend import __version__
-from backend.api import chat, conversations, system
+from backend.api import chat, conversations, praxis, system
 from backend.config import AppConfig
 from backend.errors import install_error_handlers
 from backend.mnemosyne import Mnemosyne
 from backend.nous import OllamaProvider, OpenAICompatibleProvider, Provider, ProviderRegistry
 from backend.security import DEV_SERVER_PORT, OriginGuard
+from backend.praxis import ApprovalBroker, default_tools
 
 log = logging.getLogger("logos")
 
@@ -46,6 +47,8 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.state.store = store
     app.state.registry = registry or build_registry(config)
     app.state.started_at = time.monotonic()
+    app.state.tools = default_tools()
+    app.state.broker = ApprovalBroker()
 
     # Refuse state-changing requests made by other websites (CSRF protection).
     app.add_middleware(OriginGuard, hosts=config.allowed_hosts, ports=(config.port, DEV_SERVER_PORT))
@@ -56,6 +59,7 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.include_router(system.router)
     app.include_router(conversations.router)
     app.include_router(chat.router)
+    app.include_router(praxis.router)
 
     dist = config.frontend_dist
     if dist is not None and (dist / "index.html").is_file():

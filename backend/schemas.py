@@ -75,13 +75,16 @@ class ConversationOut(BaseModel):
 class MessageOut(BaseModel):
     id: int
     conversation_id: int
-    role: Literal["system", "user", "assistant"]
+    role: Literal["system", "user", "assistant", "tool"]
     content: str
     thinking: str | None
     status: str
     provider: str | None
     model: str | None
     error: str | None
+    tool_calls: list[dict[str, Any]] | None = None
+    tool_call_id: str | None = None
+    tool_name: str | None = None
     created_at: str
 
 

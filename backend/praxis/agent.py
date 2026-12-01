@@ -1,0 +1,276 @@
+"""The agent loop for a conversation turn.
+
+    model → (tool calls?) → for each call: validate → policy → approval → run → audit → result
+          → model again with the results → … until it answers without tools (or a step limit).
+
+Each model step is stored as its own assistant message; each tool result as a ``tool``
+message, so the whole exchange is part of the conversation history. Events are streamed as
+NDJSON (see backend/api/chat.py for the event list).
+
+Cancellation (Stop, closing the window): the current reply is saved as ``cancelled``, a
+waiting approval counts as denied and is audited as such, and nothing further runs.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from dataclasses import dataclass, field
+from typing import Any, AsyncIterator
+
+import anyio
+
+from backend.mnemosyne import Mnemosyne
+from backend.nous import (
+    GenerationOptions,
+    Provider,
+    ProviderError,
+    ToolCall,
+    ToolsNotSupported,
+    build_context,
+)
+from backend.praxis.approvals import ApprovalBroker
+from backend.praxis.files import FileSandbox
+from backend.praxis.policy import Permissions, decide, offered_tools
+from backend.praxis.tools import Tool, ToolContext, ToolError, validate_arguments
+
+log = logging.getLogger("logos.agent")
+
+MAX_STEPS = 8
+TOOL_TIMEOUT_S = 30
+MAX_RESULT_CHARS = 24_000
+
+
+@dataclass
+class ToolRuntime:
+    tools: list[Tool]
+    permissions: Permissions
+    broker: ApprovalBroker
+    sandbox: FileSandbox = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.sandbox = FileSandbox(self.permissions.roots)
+
+    @property
+    def offered(self) -> list[Tool]:
+        return offered_tools(self.tools, self.permissions)
+
+    def find(self, name: str) -> Tool | None:
+        return next((tool for tool in self.offered if tool.name == name), None)
+
+
+def _line(event: dict[str, Any]) -> str:
+    return json.dumps(event, ensure_ascii=False) + "\n"
+
+
+def _clip(text: str) -> str:
+    if len(text) <= MAX_RESULT_CHARS:
+        return text
+    return text[:MAX_RESULT_CHARS] + f"\n[… result truncated to {MAX_RESULT_CHARS:,} characters]"
+
+
+async def run_turn(
+    *,
+    store: Mnemosyne,
+    provider: Provider,
+    model: str,
+    options: GenerationOptions,
+    conversation_id: int,
+    assistant: dict[str, Any],
+    start_event: dict[str, Any],
+    system_prompt: str,
+    max_messages: int,
+    runtime: ToolRuntime | None,
+) -> AsyncIterator[str]:
+    current_id: int = assistant["id"]
+    content: list[str] = []
+    thinking: list[str] = []
+    open_reply = True  # the current assistant message is still being written
+    tainted = False
+    tools = runtime.offered if runtime else []
+    specs = [tool.spec() for tool in tools] or None
+
+    def save(**fields: Any) -> dict[str, Any] | None:
+        return store.update_message(
+            current_id, content="".join(content), thinking="".join(thinking) or None, **fields
+        )
+
+    def audit(call: ToolCall, tool: Tool | None, **fields: Any) -> None:
+        store.append_audit(
+            tool=call.name,
+            arguments=call.arguments,
+            risk=tool.risk if tool else None,
+            conversation_id=conversation_id,
+            message_id=current_id,
+            **fields,
+        )
+
+    try:
+        yield _line(start_event)
+        for step in range(MAX_STEPS):
+            content, thinking = [], []
+            calls: list[ToolCall] = []
+            stats: dict[str, Any] = {}
+            context = build_context(
+                store.get_messages(conversation_id), system_prompt=system_prompt, max_messages=max_messages
+            )
+
+            upstream = provider.stream_chat(model, context, options, tools=specs)
+            try:
+                async for event in upstream:
+                    if event.type == "content":
+                        content.append(event.text)
+                        yield _line({"type": "delta", "text": event.text})
+                    elif event.type == "thinking":
+                        thinking.append(event.text)
+                        yield _line({"type": "thinking", "text": event.text})
+                    elif event.type == "tool_call" and event.tool_call is not None:
+                        calls.append(event.tool_call)
+                        yield _line({"type": "tool_call", "tool_call": event.tool_call.as_dict(), "message_id": current_id})
+                    elif event.type == "done":
+                        stats = event.stats or {}
+            except ToolsNotSupported:
+                if specs is None or content or calls:
+                    raise
+                # This model cannot use tools: answer without them instead of failing.
+                log.info("Model %s does not support tools; continuing without them", model)
+                specs = None
+                yield _line({"type": "notice", "text": f"{model} cannot use tools, so it is answering without them."})
+                continue
+            finally:
+                with anyio.CancelScope(shield=True):
+                    await upstream.aclose()
+
+            if not calls:
+                final = save(status="complete")
+                open_reply = False
+                yield _line({"type": "done", "message": final, "content": "".join(content), "tool_calls": [], "stats": stats})
+                return
+
+            save(status="complete", tool_calls=[call.as_dict() for call in calls])
+            open_reply = False
+
+            for call in calls:
+                tool = runtime.find(call.name) if runtime else None
+                result, outcome, error = "", "ok", None
+
+                if tool is None:
+                    result, outcome, error = f"Error: no tool named '{call.name}' is available.", "error", "unknown tool"
+                    audit(call, None, decision="blocked", decided_by="policy", status="skipped", error=error)
+                else:
+                    try:
+                        validate_arguments(tool, call.arguments)
+                        invalid = None
+                    except ToolError as exc:
+                        invalid = str(exc)
+                    if invalid:
+                        result, outcome, error = f"Error: {invalid}", "error", invalid
+                        audit(call, tool, decision="blocked", decided_by="policy", status="skipped", error=invalid)
+                    else:
+                        decision = decide(tool, runtime.permissions, tainted=tainted)  # type: ignore[union-attr]
+                        approved, decided_by = decision.mode == "allow", "policy"
+                        if decision.mode == "ask":
+                            pending = runtime.broker.open(  # type: ignore[union-attr]
+                                tool=tool.name,
+                                arguments=call.arguments,
+                                risk=tool.risk,
+                                reason=decision.reason,
+                                tool_call_id=call.id,
+                                conversation_id=conversation_id,
+                            )
+                            try:
+                                # Stopping can land on this yield or during the wait: both count.
+                                yield _line({"type": "approval_required", "approval": pending.public()})
+                                approved, decided_by = await runtime.broker.wait(pending)  # type: ignore[union-attr]
+                            except BaseException:
+                                runtime.broker.discard(pending.id)  # type: ignore[union-attr]
+                                with anyio.CancelScope(shield=True):
+                                    audit(call, tool, decision="denied", decided_by="cancelled", status="skipped")
+                                raise
+                            yield _line(
+                                {"type": "approval_resolved", "approval_id": pending.id, "approved": approved, "decided_by": decided_by}
+                            )
+
+                        if not approved:
+                            why = {"timeout": "No answer was given in time", "user": "The user denied this action"}.get(
+                                decided_by, "Your permission settings do not allow this action"
+                            )
+                            result, outcome, error = f"{why}; '{tool.name}' was not run.", "denied", why
+                            audit(call, tool, decision="denied", decided_by=decided_by, status="skipped")
+                        else:
+                            started = time.monotonic()
+                            try:
+                                with anyio.fail_after(TOOL_TIMEOUT_S):
+                                    result = _clip(await tool.run(call.arguments, ToolContext(runtime.sandbox)))  # type: ignore[union-attr]
+                                if tool.untrusted_output:
+                                    tainted = True
+                            except ToolError as exc:
+                                result, outcome, error = f"Error: {exc}", "error", str(exc)
+                            except TimeoutError:
+                                result, outcome, error = f"Error: '{tool.name}' timed out.", "error", "timed out"
+                            except Exception as exc:  # a tool bug must not end the conversation
+                                log.exception("Tool %s failed", tool.name)
+                                result, outcome, error = f"Error: '{tool.name}' failed unexpectedly.", "error", repr(exc)
+                            except BaseException:  # stopped while the tool was running
+                                with anyio.CancelScope(shield=True):
+                                    audit(
+                                        call,
+                                        tool,
+                                        decision="approved" if decided_by == "user" else "allowed",
+                                        decided_by=decided_by,
+                                        status="error",
+                                        error="cancelled while running",
+                                        duration_ms=int((time.monotonic() - started) * 1000),
+                                    )
+                                raise
+                            audit(
+                                call,
+                                tool,
+                                decision="approved" if decided_by == "user" else "allowed",
+                                decided_by=decided_by,
+                                status="ok" if outcome == "ok" else "error",
+                                result=result if outcome == "ok" else None,
+                                error=error,
+                                duration_ms=int((time.monotonic() - started) * 1000),
+                            )
+
+                tool_message = store.add_message(
+                    conversation_id,
+                    "tool",
+                    result,
+                    status="complete" if outcome == "ok" else "error",
+                    tool_call_id=call.id,
+                    tool_name=call.name,
+                )
+                if error:
+                    tool_message = store.update_message(tool_message["id"], error=error)
+                yield _line(
+                    {"type": "tool_result", "tool_call_id": call.id, "tool": call.name, "status": outcome, "message": tool_message}
+                )
+
+            # The model now continues with the results, as a new assistant message.
+            next_reply = store.add_message(
+                conversation_id, "assistant", "", status="streaming", provider=provider.id, model=model
+            )
+            current_id, content, thinking, open_reply = next_reply["id"], [], [], True
+            yield _line({"type": "assistant_message", "message": next_reply})
+
+        message = save(status="error", error=f"Stopped after {MAX_STEPS} tool steps")
+        open_reply = False
+        yield _line(
+            {"type": "error", "detail": f"Stopped after {MAX_STEPS} tool steps without a final answer.", "status": 500, "code": "step_limit", "message": message}
+        )
+    except ProviderError as exc:
+        message = save(status="error", error=str(exc))
+        open_reply = False
+        yield _line({"type": "error", "detail": str(exc), "status": exc.status_code, "code": exc.code, "message": message})
+    except Exception as exc:
+        log.exception("Unexpected error in agent turn")
+        message = save(status="error", error=f"Internal error: {exc}")
+        open_reply = False
+        yield _line({"type": "error", "detail": f"Internal error: {exc}", "status": 500, "code": "internal_error", "message": message})
+    finally:
+        if open_reply:
+            save(status="cancelled")
+            log.info("Turn cancelled by client")

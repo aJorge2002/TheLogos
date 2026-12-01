@@ -71,9 +71,16 @@ def test_without_tools_nothing_is_offered(client, provider):
     assert provider.calls[-1]["tools"] is None
 
 
-def test_conversations_never_offer_tools(client, provider):
+def test_conversations_offer_tools_only_through_praxis_permissions(client, provider, app):
+    # Stage 2: conversations offer Praxis tools (never the caller's), and only when enabled.
+    from backend.praxis import Permissions, save_permissions
+
     cid = client.post("/api/conversations").json()["id"]
     client.post(f"/api/conversations/{cid}/messages", json={"content": "hi"})
+    assert [t.name for t in provider.calls[-1]["tools"]] == ["current_time"]
+
+    save_permissions(app.state.store, Permissions(tools_enabled=False))
+    client.post(f"/api/conversations/{cid}/messages", json={"content": "again"})
     assert provider.calls[-1]["tools"] is None
 
 

@@ -1,0 +1,69 @@
+"""Permission policy: for each tool call, allow it, ask the user, or deny it."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Literal, Protocol
+
+from pydantic import BaseModel, Field
+
+Mode = Literal["allow", "ask", "deny"]
+
+# Defaults by risk. Reading inside folders the user allowed is allowed; anything that can
+# change something or reach the network asks first.
+DEFAULT_MODES: dict[str, Mode] = {"read": "allow", "write": "ask", "execute": "ask", "network": "ask"}
+SETTINGS_KEY = "permissions"
+
+
+class Permissions(BaseModel):
+    tools_enabled: bool = True
+    roots: list[str] = Field(default_factory=list, max_length=20)
+    tool_modes: dict[str, Mode] = Field(default_factory=dict)
+
+
+class _ToolLike(Protocol):
+    name: str
+    risk: str
+
+
+@dataclass(frozen=True)
+class Decision:
+    mode: Mode
+    reason: str
+
+
+def mode_for(tool: _ToolLike, permissions: Permissions) -> Mode:
+    return permissions.tool_modes.get(tool.name) or DEFAULT_MODES.get(tool.risk, "ask")
+
+
+def decide(tool: _ToolLike, permissions: Permissions, *, tainted: bool) -> Decision:
+    mode = mode_for(tool, permissions)
+    if mode == "allow" and tainted and tool.risk != "read":
+        # After reading outside content (a file, a web page), that content could be steering
+        # the model. Anything beyond reading then needs an explicit yes.
+        return Decision("ask", "This step follows untrusted content the model has read")
+    reasons = {"allow": "Allowed by your permission settings", "ask": "Your permission settings ask first", "deny": "Denied by your permission settings"}
+    return Decision(mode, reasons[mode])
+
+
+def offered_tools(tools: list[Any], permissions: Permissions) -> list[Any]:
+    """The tools the model is told about. Denied tools are not offered at all."""
+    if not permissions.tools_enabled:
+        return []
+    return [
+        tool
+        for tool in tools
+        if mode_for(tool, permissions) != "deny" and (not tool.needs_roots or permissions.roots)
+    ]
+
+
+def load_permissions(store: Any) -> Permissions:
+    stored = store.get_settings().get(SETTINGS_KEY) or {}
+    try:
+        return Permissions.model_validate(stored)
+    except ValueError:
+        return Permissions()
+
+
+def save_permissions(store: Any, permissions: Permissions) -> None:
+    store.save_settings({SETTINGS_KEY: permissions.model_dump()})

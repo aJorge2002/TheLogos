@@ -5,16 +5,24 @@ Both endpoints stream NDJSON events (one JSON object per line):
     {"type": "start", ...}                     metadata about the reply
     {"type": "thinking", "text": "..."}        reasoning tokens (reasoning models only)
     {"type": "delta", "text": "..."}           answer tokens
-    {"type": "tool_call", "tool_call": {...}}  the model asks for a tool (stateless chat only)
+    {"type": "tool_call", "tool_call": {...}}  the model asks for a tool
     {"type": "done", "message": {...}, "tool_calls": [...], "stats": {...}}
+
+Conversations additionally run tools through Praxis (backend/praxis/agent.py):
+
+    {"type": "approval_required", "approval": {...}}     waiting for the user
+    {"type": "approval_resolved", "approval_id", "approved", "decided_by"}
+    {"type": "tool_result", "tool_call_id", "tool", "status", "message": {...}}
+    {"type": "assistant_message", "message": {...}}      the model continues
+    {"type": "notice", "text": "..."}                    e.g. the model cannot use tools
     {"type": "error", "detail": "...", "status": 503, "code": "..."}
 
 Cancellation: when the client disconnects (e.g. the user presses Stop), Starlette
 cancels the response. The generator closes the upstream provider stream — which
 stops generation in Ollama — and persists the partial reply as ``cancelled``.
 
-Tool calls are reported, never executed: running tools requires the permission,
-approval and audit layer (Praxis), which conversations do not use yet.
+The stateless /api/chat only reports tool calls to its caller and never executes them.
+Conversations execute them, but only through Praxis: policy, approval and audit.
 """
 
 from __future__ import annotations
@@ -24,7 +32,7 @@ import logging
 from typing import Any, AsyncIterator, Callable
 
 import anyio
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from backend.api.deps import get_registry, get_store
@@ -38,9 +46,10 @@ from backend.nous import (
     ProviderRegistry,
     ToolCall,
     ToolSpec,
-    build_context,
 )
 from backend.nous.base import new_tool_call_id
+from backend.praxis import load_permissions
+from backend.praxis.agent import ToolRuntime, run_turn
 from backend.schemas import ChatRequest, SendMessageRequest
 from backend.services import load_settings, resolve_model
 
@@ -126,9 +135,11 @@ def _title_from(content: str) -> str:
 async def send_message(
     conversation_id: int,
     body: SendMessageRequest,
+    request: Request,
     store: Mnemosyne = Depends(get_store),
     registry: ProviderRegistry = Depends(get_registry),
 ) -> StreamingResponse:
+    """Send a message; the reply (and any tool use, via Praxis) streams back as NDJSON."""
     conversation = store.get_conversation(conversation_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail=f"Conversation {conversation_id} not found")
@@ -142,18 +153,14 @@ async def send_message(
     if conversation["message_count"] == 0 and conversation["title"] == DEFAULT_TITLE:
         store.rename_conversation(conversation_id, _title_from(body.content))
     store.touch_conversation(conversation_id, provider.id, model)
-
-    context = build_context(
-        store.get_messages(conversation_id),
-        system_prompt=settings.system_prompt,
-        max_messages=settings.context_max_messages,
-    )
     assistant = store.add_message(
         conversation_id, "assistant", "", status="streaming", provider=provider.id, model=model
     )
-
-    def persist(**fields: Any) -> dict[str, Any] | None:
-        return store.update_message(assistant["id"], **fields)
+    runtime = ToolRuntime(
+        tools=request.app.state.tools,
+        permissions=load_permissions(store),
+        broker=request.app.state.broker,
+    )
 
     start = {
         "type": "start",
@@ -162,10 +169,22 @@ async def send_message(
         "conversation": store.get_conversation(conversation_id),
         "user_message": user_message,
         "assistant_message": assistant,
+        "tools": [tool.name for tool in runtime.offered],
     }
     options = GenerationOptions(temperature=settings.temperature, num_ctx=settings.num_ctx)
     return StreamingResponse(
-        stream_reply(provider, model, context, options, start, persist),
+        run_turn(
+            store=store,
+            provider=provider,
+            model=model,
+            options=options,
+            conversation_id=conversation_id,
+            assistant=assistant,
+            start_event=start,
+            system_prompt=settings.system_prompt,
+            max_messages=settings.context_max_messages,
+            runtime=runtime,
+        ),
         media_type=NDJSON,
         headers=STREAM_HEADERS,
     )
