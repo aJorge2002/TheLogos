@@ -149,7 +149,9 @@ def test_file_tools_carry_untrusted_output_and_need_folders():
     assert TOOLS["read_file"].untrusted_output and TOOLS["read_file"].needs_roots
     assert TOOLS["list_directory"].untrusted_output and TOOLS["list_directory"].needs_roots
     assert not TOOLS["current_time"].needs_roots
-    assert {t.name for t in TOOLS.values() if t.risk == "read"} == {"current_time", "list_directory", "read_file", "library_catalog"}
+    assert {t.name for t in TOOLS.values() if t.risk == "read"} == {
+        "current_time", "list_directory", "read_file", "library_catalog", "search_knowledge", "list_notes", "read_note",
+    }
 
 
 # --- argument validation ---------------------------------------------------------------
@@ -194,12 +196,16 @@ def test_untrusted_content_forces_approval_for_non_read_tools():
 def test_offered_tools():
     tools = list(TOOLS.values())
     # Without a folder, only tools that do not touch files are offered.
-    assert [t.name for t in offered_tools(tools, Permissions())] == ["current_time", "library_catalog", "run_python", "run_command", "compose_marketing"]
+    assert [t.name for t in offered_tools(tools, Permissions())] == ["current_time", "library_catalog", "run_python", "run_command", "remember", "compose_marketing"]
     with_folder = Permissions(roots=["C:/Notes"])
     assert {t.name for t in offered_tools(tools, with_folder)} == {
         "current_time", "list_directory", "read_file", "library_catalog", "write_file", "run_python", "run_command",
-        "compose_marketing",
+        "remember", "compose_marketing",
     }
+    # Knowledge tools appear once they can do something: something indexed, a vault, writing allowed.
+    every = frozenset({"knowledge", "vault", "vault_write"})
+    assert {"search_knowledge", "list_notes", "read_note", "write_note"} <= {t.name for t in offered_tools(tools, Permissions(), available=every)}
+    assert "write_note" not in {t.name for t in offered_tools(tools, Permissions(), available=frozenset({"knowledge", "vault"}))}
     denied = Permissions(roots=["C:/Notes"], tool_modes={"read_file": "deny"})
     assert "read_file" not in {t.name for t in offered_tools(tools, denied)}
     assert offered_tools(tools, Permissions(tools_enabled=False, roots=["C:/Notes"])) == []

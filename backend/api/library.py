@@ -30,7 +30,9 @@ async def list_library(request: Request) -> dict[str, Any]:
 
 @router.post("")
 async def upload(request: Request, name: str = Query(..., min_length=1, max_length=255)) -> JSONResponse:
-    return await upload_into(request.app.state.library, name, request)
+    response = await upload_into(request.app.state.library, name, request)
+    request.app.state.knowledge.request_sync()  # new documents become searchable
+    return response
 
 
 async def upload_into(library: Any, name: str, request: Request) -> JSONResponse:
@@ -76,4 +78,5 @@ def serve_file(library: Any, item_id: int, download: bool, cache: str) -> FileRe
 async def delete_item(item_id: int, request: Request) -> Response:
     if not request.app.state.library.delete(item_id):
         raise HTTPException(status_code=404, detail=f"Library item {item_id} not found")
+    request.app.state.knowledge.request_sync()
     return Response(status_code=204)

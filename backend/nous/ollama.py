@@ -85,6 +85,20 @@ class OllamaProvider:
         self._capabilities[model] = found
         return found
 
+    async def embed(self, model: str, texts: list[str]) -> list[list[float]]:
+        """Embeddings for texts (one vector each), from a local embedding model."""
+        try:
+            async with self._client(120.0) as client:
+                response = await client.post("/api/embed", json={"model": model, "input": texts, "truncate": True})
+        except httpx.HTTPError as exc:
+            raise map_transport_error(exc, self.label, self.base_url) from exc
+        if response.status_code >= 400:
+            raise ProviderError(f"{self.label} could not embed with {model}: {extract_error_message(response)}")
+        vectors = response.json().get("embeddings")
+        if not isinstance(vectors, list) or len(vectors) != len(texts):
+            raise InvalidUpstreamResponse(f"Invalid embedding response from {self.label}")
+        return vectors
+
     async def list_models(self) -> list[ModelInfo]:
         try:
             async with self._client(10.0) as client:
@@ -111,6 +125,7 @@ class OllamaProvider:
             )
             for item in data["models"]
             if isinstance(item, dict) and isinstance(item.get("name"), str)
+            and "embed" not in item["name"].lower()  # embedding models cannot chat
         ]
 
     def _tool_call(self, raw: dict) -> ToolCall:

@@ -9,6 +9,10 @@ import type {
   Conversation,
   ConversationDetail,
   IncognitoSession,
+  KnowledgeStatus,
+  Memory,
+  Passage,
+  Vault,
   ModelsResponse,
   Permissions,
   PhonePairLink,
@@ -111,6 +115,20 @@ export const api = {
     await send(`/api/library/${id}`, { method: "DELETE" });
   },
   uploadToLibrary: uploadToLibrary,
+
+  knowledge: () => json<KnowledgeStatus>("/api/knowledge"),
+  syncKnowledge: () => json<KnowledgeStatus["last_sync"]>("/api/knowledge/sync", { method: "POST" }),
+  searchKnowledge: (q: string) => json<Passage[]>(`/api/knowledge/search?q=${encodeURIComponent(q)}`),
+  saveKnowledgeSettings: (values: { vaults: Vault[]; auto: boolean }) =>
+    json<{ vaults: Vault[]; auto: boolean }>("/api/knowledge/settings", { method: "PUT", body: JSON.stringify(values) }),
+  detectedVaults: () => json<{ name: string; path: string }[]>("/api/knowledge/vaults/detected"),
+  memories: () => json<Memory[]>("/api/memories"),
+  addMemory: (text: string) => json<Memory>("/api/memories", { method: "POST", body: JSON.stringify({ text }) }),
+  updateMemory: (id: number, text: string) =>
+    json<Memory>(`/api/memories/${id}`, { method: "PATCH", body: JSON.stringify({ text }) }),
+  deleteMemory: async (id: number) => {
+    await send(`/api/memories/${id}`, { method: "DELETE" });
+  },
 
   phone: () => json<PhoneStatus>("/api/phone"),
   pairPhone: () => json<PhonePairLink>("/api/phone/pair", { method: "POST" }),

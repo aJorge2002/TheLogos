@@ -135,4 +135,6 @@ def assess(tool: str, arguments: dict, sandbox) -> str | None:
             return "creates a program or script that could be run"
         if arguments.get("mode") == "overwrite" and path.exists():
             return "replaces an existing file"
+    if tool == "write_note" and arguments.get("mode") == "replace":
+        return "replaces an existing note"
     return None

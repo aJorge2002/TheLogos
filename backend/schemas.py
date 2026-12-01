@@ -89,6 +89,7 @@ class MessageOut(BaseModel):
     tool_call_id: str | None = None
     tool_name: str | None = None
     attachments: list[dict[str, Any]] | None = None
+    citations: list[dict[str, Any]] | None = None
     created_at: str
 
 
@@ -192,3 +193,18 @@ class PhonePairLink(BaseModel):
     url: str  # one-time sign-in link for a phone on the home network
     qr: str  # the link as a QR code (SVG data URI)
     expires_in: int  # seconds
+
+
+class VaultIn(BaseModel):
+    path: str = Field(..., min_length=1, max_length=1000)
+    name: str | None = Field(None, max_length=100)
+    write: bool = False  # notes may be written into <vault>/Logos/ (each write approved)
+
+
+class KnowledgeSettingsIn(BaseModel):
+    vaults: list[VaultIn] = Field(default_factory=list, max_length=10)
+    auto: bool = True  # add clearly related passages to chats automatically
+
+
+class MemoryIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=500)

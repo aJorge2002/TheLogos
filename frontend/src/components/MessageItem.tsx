@@ -1,5 +1,5 @@
 import { memo } from "react";
-import type { Approval, Message } from "../api/types";
+import type { Approval, Citation, Message } from "../api/types";
 import { AttachmentList } from "./Attachments";
 import { CopyButton, Markdown } from "./Markdown";
 import { ToolCallCard } from "./ToolCallCard";
@@ -21,6 +21,35 @@ interface Props {
   live?: boolean;
   /** Continues the previous reply after tool results: no header. */
   continued?: boolean;
+}
+
+/** The passages a reply could cite: Library documents open here, notes open in Obsidian. */
+export function Sources({ citations }: { citations: Citation[] }) {
+  return (
+    <section aria-label="Sources" className="mt-3 border-t border-line/60 pt-2 text-xs">
+      <h4 className="smallcaps mb-1 text-bronze">Sources</h4>
+      <ol className="space-y-0.5">
+        {citations.map((c) => (
+          <li key={c.n} className="flex gap-1.5">
+            <span className="font-mono text-muted">[{c.n}]</span>
+            <span className="min-w-0">
+              <a
+                href={c.url}
+                target={c.kind === "library" ? "_blank" : undefined}
+                rel="noopener noreferrer"
+                className="text-parchment underline decoration-line underline-offset-2 hover:text-ivory"
+                title={c.kind === "vault" ? `Open in Obsidian: ${c.ref}` : `Open ${c.title}`}
+              >
+                {c.title}
+              </a>
+              {c.heading && <span className="text-muted"> › {c.heading}</span>}
+              <span className="text-muted"> · {c.kind === "vault" ? `Obsidian, ${c.vault}` : "Library"}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
 }
 
 export const MessageItem = memo(function MessageItem({
@@ -89,6 +118,10 @@ export const MessageItem = memo(function MessageItem({
           onDecide={onDecide}
         />
       ))}
+
+      {message.content && calls.length === 0 && message.citations && message.citations.length > 0 && (
+        <Sources citations={message.citations} />
+      )}
 
       {message.status === "error" && (
         <div role="alert" className="mt-2 rounded-md border border-terracotta/50 bg-terracotta/10 px-3 py-2 text-sm text-terracotta">

@@ -29,6 +29,8 @@ class AppConfig:
     frontend_dist: Path | None = PROJECT_ROOT / "frontend" / "dist"
     image_model: str = "z-image-turbo-int8-ov"  # folder in data/models: creates images
     image_edit_model: str = "juggernaut-xl-v9-int8-ov"  # edits regions (inpainting)
+    embed_model: str = "qwen3-embedding:0.6b"  # Ollama embedding model for knowledge search
+    knowledge_sync_s: float = 300.0  # how often vault edits are picked up (0: only on demand)
     image_device: str = "GPU"
     # Phone access (off by default): listen on the home network, behind a passcode. backend/phone.py
     phone_access: bool = False
@@ -67,6 +69,8 @@ class AppConfig:
             kwargs["openai_label"] = get("LOGOS_OPENAI_LABEL") or cls.openai_label
         if image_model := get("LOGOS_IMAGE_MODEL"):
             kwargs["image_model"] = image_model
+        if embed_model := get("LOGOS_EMBED_MODEL"):
+            kwargs["embed_model"] = embed_model
         if image_edit_model := get("LOGOS_IMAGE_EDIT_MODEL"):
             kwargs["image_edit_model"] = image_edit_model
         if image_device := get("LOGOS_IMAGE_DEVICE"):

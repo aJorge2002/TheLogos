@@ -6,7 +6,8 @@ Guidance for anyone (human or AI agent) working on The Logos.
 
 - `backend/` — Python 3.12 FastAPI application (the only server process).
   - `app.py` application factory · `main.py` entry point · `config.py` environment configuration
-  - `mnemosyne/` SQLite memory (conversations, messages, settings)
+  - `mnemosyne/` SQLite memory (conversations, messages, settings), Library, knowledge (`knowledge.py`:
+    indexing, hybrid search, memories; `tools.py`: search_knowledge, remember, Obsidian note tools)
   - `nous/` intelligence providers (Ollama, OpenAI-compatible), context management
   - `praxis/` tool execution: tools, file sandbox, policy, safeguards, approvals, agent loop
   - `poiesis/` making things: image engine (OpenVINO GenAI), generate_image, brand kit, compose_marketing

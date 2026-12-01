@@ -2,6 +2,30 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Knowledge and Obsidian — V2 stages 4–5 (2026-12-01)
+
+- **Owner's choices**: embedding model `qwen3-embedding:0.6b` via Ollama (local, 0.6 GB); vault
+  *Second Brain* (`C:\Second Brain`); writes only in its `Logos/` folder, each one approved.
+- **No vector database**: passages and float32 embeddings live in SQLite (schema v5, backup first);
+  meaning search is one numpy matrix product, exact words use FTS5 (bm25); results are merged by
+  reciprocal rank fusion. `sqlite-vec` is not needed at personal scale.
+- **Automatic passages need cosine >= 0.55**, measured on the owner's vault: questions the notes
+  answer scored 0.60–0.77; chit-chat and general questions 0.30–0.48 (a guessed 0.45 would have
+  added notes to "hi"). Meaning-only matches below 0.25 are dropped from search.
+- **Citations** are numbered across a turn (automatic passages first, then `search_knowledge`
+  results) and stored on the reply (`messages.citations`); notes open in Obsidian (`obsidian://`).
+- **Passages are marked as the user's content, not instructions**, and knowledge tools that read
+  documents or notes count as untrusted output (riskier tools then ask).
+- **Memories**: `remember` is a write (asks); memories are listed and editable in Settings; all of
+  them go into every chat's system prompt. Incognito chats can read knowledge but cannot remember
+  or write notes (write tools are not offered there).
+- **Tools appear only when useful** (`Tool.needs`): `search_knowledge` once something is indexed,
+  note tools with a vault, `write_note` only when writing is enabled; small models choose better
+  from shorter lists. Embedding-only models are hidden from the chat model list.
+- **Sync**: at startup, after Library uploads/deletions, after a written note, and every 5 minutes
+  (Obsidian edits); only changed files are re-embedded (sha256). Whole vault (55 notes, 221
+  passages): 26 s.
+
 ## Region edits keep the photo's full size (2026-12-01)
 
 - Found live: an edit of a 1280 px image came back at 1024 px, centre-cropped to the nearest

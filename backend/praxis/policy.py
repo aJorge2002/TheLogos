@@ -69,8 +69,12 @@ def decide(
     return Decision("ask", "Your permission settings ask first")
 
 
-def offered_tools(tools: list[Any], permissions: Permissions, *, images_ready: bool = False) -> list[Any]:
-    """The tools the model is told about. Denied tools are not offered at all."""
+def offered_tools(
+    tools: list[Any], permissions: Permissions, *, images_ready: bool = False, available: frozenset[str] = frozenset()
+) -> list[Any]:
+    """The tools the model is told about. Denied tools are not offered at all, and neither are
+    tools that could not do anything yet (no folder, no image model, nothing indexed, no vault):
+    small models choose better from a shorter list."""
     if not permissions.tools_enabled:
         return []
     return [
@@ -79,6 +83,7 @@ def offered_tools(tools: list[Any], permissions: Permissions, *, images_ready: b
         if mode_for(tool, permissions) != "deny"
         and (not tool.needs_roots or permissions.roots)
         and (not getattr(tool, "needs_images", False) or images_ready)
+        and (getattr(tool, "needs", None) is None or tool.needs in available)
     ]
 
 

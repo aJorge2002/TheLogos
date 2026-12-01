@@ -31,6 +31,8 @@ class ToolContext:
     workspace: Path | None = None  # working folder for run_python / run_command
     library: Any = None  # the Library of Alexandria (backend.mnemosyne.library.Library)
     images: Any = None  # the image engine (backend.poiesis.engine.ImageEngine)
+    knowledge: Any = None  # indexed Library and vault notes, memories (backend.mnemosyne.knowledge)
+    citations: list[dict[str, Any]] | None = None  # passages cited in this turn (shown under the reply)
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,7 @@ class Tool:
     needs_roots: bool = False  # only offered once the user has allowed a folder
     untrusted_output: bool = False  # output is outside content (e.g. a file the model did not write)
     needs_images: bool = False  # only offered when an image model is installed
+    needs: str | None = None  # only offered when this is available: "knowledge", "vault" or "vault_write"
     timeout_s: float = 30.0
 
     def spec(self) -> ToolSpec:

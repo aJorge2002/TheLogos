@@ -53,6 +53,8 @@ class ToolRuntime:
     workspace: Path | None = None  # where run_python / run_command run
     library: Any = None  # the Library of Alexandria: readable by file tools, never writable
     images: Any = None  # the image engine, when an image model is installed
+    knowledge: Any = None  # indexed Library and vault notes, memories
+    citations: list[dict[str, Any]] = field(default_factory=list)  # passages cited this turn
     sandbox: FileSandbox = field(init=False)
 
     def __post_init__(self) -> None:
@@ -62,7 +64,10 @@ class ToolRuntime:
     @property
     def offered(self) -> list[Tool]:
         return offered_tools(
-            self.tools, self.permissions, images_ready=self.images is not None and self.images.installed
+            self.tools,
+            self.permissions,
+            images_ready=self.images is not None and self.images.installed,
+            available=self.knowledge.available() if self.knowledge is not None else frozenset(),
         )
 
     def find(self, name: str) -> Tool | None:
@@ -167,8 +172,9 @@ async def run_turn(
     specs = runtime.specs() if runtime else None
 
     def save(**fields: Any) -> dict[str, Any] | None:
+        cited = list(runtime.citations) if runtime and runtime.citations else None
         return store.update_message(
-            current_id, content="".join(content), thinking="".join(thinking) or None, **fields
+            current_id, content="".join(content), thinking="".join(thinking) or None, citations=cited, **fields
         )
 
     def audit(call: ToolCall, tool: Tool | None, **fields: Any) -> None:
@@ -297,7 +303,7 @@ async def run_turn(
                             started = time.monotonic()
                             try:
                                 with anyio.fail_after(tool.timeout_s):
-                                    output = await tool.run(call.arguments, ToolContext(runtime.sandbox, runtime.workspace, runtime.library, runtime.images))  # type: ignore[union-attr]
+                                    output = await tool.run(call.arguments, ToolContext(runtime.sandbox, runtime.workspace, runtime.library, runtime.images, runtime.knowledge, runtime.citations))  # type: ignore[union-attr]
                                     if isinstance(output, ToolResult):
                                         result, produced = _clip(output.text), output.attachments
                                     else:

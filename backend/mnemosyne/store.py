@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 DEFAULT_TITLE = "New conversation"
 MAX_TITLE_LENGTH = 200
 
@@ -160,7 +160,53 @@ PRAGMA user_version = 4;
 COMMIT;
 """
 
-_JSON_MESSAGE_FIELDS = ("tool_calls", "attachments")
+# V5: knowledge (indexed Library documents and vault notes: passages, embeddings, full-text
+# index), approved memories, and the sources a reply cited.
+_MIGRATE_V5 = """
+BEGIN;
+CREATE TABLE knowledge_sources (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind        TEXT NOT NULL CHECK (kind IN ('library', 'vault')),
+    vault       TEXT NOT NULL DEFAULT '',    -- vault name ('' for the Library)
+    ref         TEXT NOT NULL,               -- library item id, or the note's path in the vault
+    title       TEXT NOT NULL,
+    path        TEXT NOT NULL,
+    sha256      TEXT NOT NULL,
+    model       TEXT NOT NULL,               -- embedding model used
+    indexed_at  TEXT NOT NULL,
+    UNIQUE (kind, vault, ref)
+);
+CREATE TABLE knowledge_chunks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id   INTEGER NOT NULL REFERENCES knowledge_sources(id) ON DELETE CASCADE,
+    ordinal     INTEGER NOT NULL,
+    heading     TEXT NOT NULL DEFAULT '',
+    text        TEXT NOT NULL,
+    embedding   BLOB NOT NULL                -- float32, normalised
+);
+CREATE INDEX idx_knowledge_chunks_source ON knowledge_chunks(source_id);
+CREATE VIRTUAL TABLE knowledge_fts USING fts5(
+    text, heading, content='knowledge_chunks', content_rowid='id', tokenize='porter unicode61'
+);
+CREATE TRIGGER knowledge_chunks_ai AFTER INSERT ON knowledge_chunks BEGIN
+    INSERT INTO knowledge_fts (rowid, text, heading) VALUES (new.id, new.text, new.heading);
+END;
+CREATE TRIGGER knowledge_chunks_ad AFTER DELETE ON knowledge_chunks BEGIN
+    INSERT INTO knowledge_fts (knowledge_fts, rowid, text, heading) VALUES ('delete', old.id, old.text, old.heading);
+END;
+CREATE TABLE memories (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    text        TEXT NOT NULL,
+    origin      TEXT NOT NULL CHECK (origin IN ('user', 'model')),
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+ALTER TABLE messages ADD COLUMN citations TEXT;    -- JSON list of cited passages
+PRAGMA user_version = 5;
+COMMIT;
+"""
+
+_JSON_MESSAGE_FIELDS = ("tool_calls", "attachments", "citations")
 
 
 def utcnow() -> str:
@@ -232,6 +278,11 @@ class Mnemosyne:
                 if not fresh:
                     self._backup(conn, version)
                 conn.executescript(_MIGRATE_V4)
+                version = 4
+            if version < 5:
+                if not fresh:
+                    self._backup(conn, version)
+                conn.executescript(_MIGRATE_V5)
         finally:
             conn.close()
 
@@ -378,6 +429,7 @@ class Mnemosyne:
         status: str | None = None,
         error: str | None = None,
         tool_calls: list[dict[str, Any]] | None = None,
+        citations: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any] | None:
         if status is not None and status not in STATUSES:
             raise ValueError(f"Invalid status: {status!r}")
@@ -385,8 +437,14 @@ class Mnemosyne:
             conn.execute(
                 "UPDATE messages SET content = COALESCE(?, content), "
                 "thinking = COALESCE(?, thinking), status = COALESCE(?, status), "
-                "error = COALESCE(?, error), tool_calls = COALESCE(?, tool_calls) WHERE id = ?",
-                (content, thinking, status, error, json.dumps(tool_calls) if tool_calls else None, message_id),
+                "error = COALESCE(?, error), tool_calls = COALESCE(?, tool_calls), "
+                "citations = COALESCE(?, citations) WHERE id = ?",
+                (
+                    content, thinking, status, error,
+                    json.dumps(tool_calls) if tool_calls else None,
+                    json.dumps(citations) if citations else None,
+                    message_id,
+                ),
             )
         return self.get_message(message_id)
 

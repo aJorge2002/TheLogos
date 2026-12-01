@@ -37,6 +37,7 @@ from fastapi.responses import StreamingResponse
 
 from backend.api.deps import get_registry, get_store
 from backend.mnemosyne import Mnemosyne
+from backend.mnemosyne.knowledge import citation, passages_prompt
 from backend.mnemosyne.store import DEFAULT_TITLE
 from backend.nous import (
     ChatMessage,
@@ -203,7 +204,16 @@ async def converse(
         workspace=workspace,
         library=library,
         images=request.app.state.images,
+        knowledge=getattr(request.app.state, "knowledge", None),
     )
+    system_prompt = settings.system_prompt
+    if runtime.knowledge is not None:
+        # What The Logos knows: approved memories, and passages clearly related to this message.
+        passages = await runtime.knowledge.relevant(body.content)
+        runtime.citations.extend(citation(p, i) for i, p in enumerate(passages, start=1))
+        system_prompt = "\n\n".join(
+            part for part in (system_prompt.strip(), runtime.knowledge.memory_prompt(), passages_prompt(passages)) if part
+        )
 
     start = {
         "type": "start",
@@ -224,7 +234,7 @@ async def converse(
             conversation_id=conversation_id,
             assistant=assistant,
             start_event=start,
-            system_prompt=settings.system_prompt,
+            system_prompt=system_prompt,
             max_messages=settings.context_max_messages,
             runtime=runtime,
             vision="vision" in await _capabilities(provider, model),

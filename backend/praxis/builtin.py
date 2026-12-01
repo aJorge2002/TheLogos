@@ -154,9 +154,10 @@ async def library_catalog(arguments: dict[str, Any], context: ToolContext) -> st
 
 
 def default_tools() -> list[Tool]:
-    from backend.poiesis.tools import image_tools, marketing_tools  # Poiesis builds on Praxis
+    from backend.mnemosyne.tools import knowledge_tools  # Mnemosyne and Poiesis build on Praxis
+    from backend.poiesis.tools import image_tools, marketing_tools
 
-    return _builtin_tools() + image_tools() + marketing_tools()
+    return _builtin_tools() + knowledge_tools() + image_tools() + marketing_tools()
 
 
 def _builtin_tools() -> list[Tool]:

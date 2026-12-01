@@ -36,7 +36,53 @@ export interface Message {
   tool_name?: string | null;
   /** Library items attached by the user, or produced by a tool (e.g. a chart). */
   attachments?: Attachment[] | null;
+  /** Passages from the user's knowledge that the reply could cite, as [n]. */
+  citations?: Citation[] | null;
   created_at: string;
+}
+
+export interface Citation {
+  n: number;
+  kind: "library" | "vault";
+  vault: string | null;
+  ref: string;
+  title: string;
+  heading: string;
+  /** /api/library/… for Library documents, obsidian://open?… for notes. */
+  url: string;
+  where: string;
+}
+
+export interface Vault {
+  name: string;
+  path: string;
+  write: boolean;
+}
+
+export interface KnowledgeStatus {
+  model: string;
+  library_documents: number;
+  vault_notes: number;
+  passages: number;
+  memories: number;
+  syncing: boolean;
+  last_sync: { added: number; updated: number; removed: number; passages: number; error: string | null; at: number; seconds: number } | null;
+  vaults: Vault[];
+  auto: boolean;
+}
+
+export interface Passage extends Omit<Citation, "n"> {
+  chunk_id: number;
+  text: string;
+  similarity: number | null;
+}
+
+export interface Memory {
+  id: number;
+  text: string;
+  origin: "user" | "model";
+  created_at: string;
+  updated_at: string;
 }
 
 export interface Attachment {
