@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 DEFAULT_TITLE = "New conversation"
 MAX_TITLE_LENGTH = 200
 
@@ -245,6 +245,44 @@ PRAGMA user_version = 6;
 COMMIT;
 """
 
+# V7: Agora (business) — prospects and customers, their activity log, and a kind on plans (e.g.
+# the daily briefing).
+_MIGRATE_V7 = """
+BEGIN;
+CREATE TABLE prospects (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT NOT NULL,
+    category      TEXT NOT NULL DEFAULT '',
+    location      TEXT NOT NULL DEFAULT '',     -- address or town
+    contact       TEXT NOT NULL DEFAULT '',     -- the person to talk to
+    email         TEXT NOT NULL DEFAULT '',
+    phone         TEXT NOT NULL DEFAULT '',
+    website       TEXT NOT NULL DEFAULT '',     -- empty: no website (the opportunity)
+    stage         TEXT NOT NULL DEFAULT 'found'
+                  CHECK (stage IN ('found', 'site_built', 'contacted', 'replied', 'won', 'lost')),
+    next_action   TEXT NOT NULL DEFAULT '',
+    follow_up_on  TEXT,                          -- YYYY-MM-DD
+    notes         TEXT NOT NULL DEFAULT '',
+    source        TEXT NOT NULL DEFAULT 'manual',
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
+);
+CREATE INDEX idx_prospects_stage ON prospects(stage);
+CREATE INDEX idx_prospects_follow_up ON prospects(follow_up_on);
+CREATE TABLE prospect_events (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    prospect_id  INTEGER NOT NULL REFERENCES prospects(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL CHECK (kind IN ('created', 'stage', 'update', 'note', 'import')),
+    text         TEXT NOT NULL,
+    origin       TEXT NOT NULL CHECK (origin IN ('user', 'agent')),
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX idx_prospect_events ON prospect_events(prospect_id, id);
+ALTER TABLE plans ADD COLUMN kind TEXT;          -- e.g. 'briefing'
+PRAGMA user_version = 7;
+COMMIT;
+"""
+
 _JSON_MESSAGE_FIELDS = ("tool_calls", "attachments", "citations")
 
 
@@ -327,6 +365,11 @@ class Mnemosyne:
                 if not fresh:
                     self._backup(conn, version)
                 conn.executescript(_MIGRATE_V6)
+                version = 6
+            if version < 7:
+                if not fresh:
+                    self._backup(conn, version)
+                conn.executescript(_MIGRATE_V7)
         finally:
             conn.close()
 

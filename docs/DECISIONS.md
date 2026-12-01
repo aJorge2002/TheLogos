@@ -2,6 +2,28 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Agora stages A–B: Today, daily briefing, prospects (2026-12-01)
+
+- **Owner's direction**: a web-design agency engine — find businesses without a website, build
+  them sites, offer them; around it customers, money, marketing and a daily briefing. Local only
+  for now; the agent prepares, the owner approves. Stages A (Today + briefing) and B (prospects)
+  first; site builder, outreach drafts, money, marketing calendar and connections follow.
+- **Plans can use their own model** (Plans → Edit → Model): an 8B model drifted on multi-step work.
+- **Prospects** (schema v7, backup first) follow the agency's pipeline: found → site built →
+  contacted → replied → won / lost; next action, follow-up date, notes, and an **activity log**
+  recording every change and who made it (the user, or the agent after approval).
+- **Agent tools**: `find_prospects` (read; offered once a prospect exists); `add_prospect` and
+  `update_prospect` change records, so they **ask first** (risk `write`), as the owner chose.
+  Incognito chats can look prospects up but not change them.
+- **The daily briefing is a plan** (kind `briefing`, weekdays 08:00): follow-ups due → open tasks
+  from the notes → the briefing. It is proposed for review like any plan; **Today** shows its
+  latest result. It reads only — no note is written — so it needs no approvals to run unattended.
+- **CSV import** matches common column names (business/company, type/industry, address/city,
+  phone, email, website/url) and skips rows whose name and location already exist.
+- **Business window** (sidebar, with a badge for follow-ups due): Today (briefing, pipeline,
+  follow-ups, replies, plans needing you) and Prospects (filters, add, import, edit, notes,
+  history; delete asks twice).
+
 ## Planning — V2 stage 6 (2026-12-01)
 
 - **Owner's choice**: scheduled plans run while The Logos is open (no Windows scheduled task); a

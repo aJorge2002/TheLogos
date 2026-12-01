@@ -13,7 +13,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend import __version__
-from backend.api import brand, chat, conversations, incognito, knowledge, library, phone, plans, praxis, system
+from backend.agora import Prospects
+from backend.api import brand, business, chat, conversations, incognito, knowledge, library, phone, plans, praxis, system
 from backend.config import AppConfig
 from backend.errors import install_error_handlers
 from backend.incognito import IncognitoSessions
@@ -86,6 +87,7 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.state.knowledge = Knowledge(  # indexed Library and Obsidian notes, memories
         store, app.state.library, _embedder(app.state.registry, config.embed_model), model=config.embed_model
     )
+    app.state.prospects = Prospects(store)  # Agora: prospects and customers
     app.state.plans = Plans(store)  # multi-step work the user approved (backend/praxis/planner.py)
     app.state.plan_runner = PlanRunner(app)
     app.state.incognito = IncognitoSessions(config.data_dir / "incognito", store)  # chats that keep nothing
@@ -116,6 +118,7 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.include_router(library.router)
     app.include_router(knowledge.router)
     app.include_router(plans.router)
+    app.include_router(business.router)
     app.include_router(brand.router)
     app.include_router(phone.router)
 

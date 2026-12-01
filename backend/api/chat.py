@@ -244,6 +244,7 @@ async def begin_turn(
         plans=plans if plans is not None else getattr(app.state, "plans", None),
         conversation_id=conversation_id,
         approval_timeout_s=approval_timeout_s,
+        prospects=getattr(app.state, "prospects", None),
     )
     system_prompt = settings.system_prompt
     if runtime.knowledge is not None:

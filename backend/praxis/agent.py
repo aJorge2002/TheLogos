@@ -57,6 +57,7 @@ class ToolRuntime:
     plans: Any = None  # plans the model can propose (backend.praxis.planner.Plans)
     conversation_id: int | None = None  # the conversation this turn belongs to
     approval_timeout_s: float | None = None  # how long approvals wait (plans run unattended: longer)
+    prospects: Any = None  # the prospect and customer tracker (Agora)
     citations: list[dict[str, Any]] = field(default_factory=list)  # passages cited this turn
     sandbox: FileSandbox = field(init=False)
 
@@ -70,8 +71,14 @@ class ToolRuntime:
             self.tools,
             self.permissions,
             images_ready=self.images is not None and self.images.installed,
-            available=self.knowledge.available() if self.knowledge is not None else frozenset(),
+            available=self.available(),
         )
+
+    def available(self) -> frozenset[str]:
+        found = set(self.knowledge.available()) if self.knowledge is not None else set()
+        if self.prospects is not None and self.prospects.count():
+            found.add("prospects")
+        return frozenset(found)
 
     def find(self, name: str) -> Tool | None:
         return next((tool for tool in self.offered if tool.name == name), None)
@@ -307,7 +314,7 @@ async def run_turn(
                             started = time.monotonic()
                             try:
                                 with anyio.fail_after(tool.timeout_s):
-                                    output = await tool.run(call.arguments, ToolContext(runtime.sandbox, runtime.workspace, runtime.library, runtime.images, runtime.knowledge, runtime.citations, runtime.plans, runtime.conversation_id))  # type: ignore[union-attr]
+                                    output = await tool.run(call.arguments, ToolContext(runtime.sandbox, runtime.workspace, runtime.library, runtime.images, runtime.knowledge, runtime.citations, runtime.plans, runtime.conversation_id, runtime.prospects))  # type: ignore[union-attr]
                                     if isinstance(output, ToolResult):
                                         result, produced = _clip(output.text), output.attachments
                                     else:

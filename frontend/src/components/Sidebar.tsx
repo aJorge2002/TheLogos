@@ -13,6 +13,9 @@ interface Props {
   streamingId: number | null;
   health: Health;
   onNew: () => void;
+  /** Open the Business window; ``businessDue`` counts follow-ups due. */
+  onBusiness: () => void;
+  businessDue: number;
   /** Open the Plans window; ``plansAttention`` counts plans waiting for the user. */
   onPlans: () => void;
   plansAttention: number;
@@ -65,6 +68,14 @@ export function Sidebar(props: Props) {
           title="Nothing is saved: no history, no uploads, no images"
         >
           <MaskIcon /> Incognito chat
+        </button>
+        <button type="button" onClick={props.onBusiness} className="btn-ghost mt-1.5 w-full justify-start">
+          <span aria-hidden="true" className="w-4 text-center font-mono text-xs">◆</span> Business
+          {props.businessDue > 0 && (
+            <span className="ml-auto rounded-full bg-amber px-1.5 text-xs text-obsidian" aria-label={`${props.businessDue} follow-ups due`}>
+              {props.businessDue}
+            </span>
+          )}
         </button>
         <button type="button" onClick={props.onPlans} className="btn-ghost mt-1.5 w-full justify-start">
           <span aria-hidden="true" className="w-4 text-center font-mono text-xs">☰</span> Plans

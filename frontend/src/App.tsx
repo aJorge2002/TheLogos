@@ -10,6 +10,7 @@ import { ModelSelector } from "./components/ModelSelector";
 import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
 import { Sidebar, type Health } from "./components/Sidebar";
 import { Splash, markSplashSeen, shouldShowSplash } from "./components/Splash";
+import { BusinessDialog } from "./components/BusinessDialog";
 import { PlansDialog, needsAttention } from "./components/PlansDialog";
 import { OPEN_PLANS_EVENT } from "./components/ToolCallCard";
 import { useChat } from "./hooks/useChat";
@@ -42,15 +43,22 @@ export default function App() {
   const [splash, setSplash] = useState(shouldShowSplash);
   const [plansOpen, setPlansOpen] = useState(false);
   const [plansAttention, setPlansAttention] = useState(0);
+  const [businessOpen, setBusinessOpen] = useState(false);
+  const [businessDue, setBusinessDue] = useState(0);
 
   // Plans waiting for a review or an approval show on the sidebar; a proposed plan in the chat
   // opens the Plans window from its card.
   useEffect(() => {
-    const check = () =>
+    const check = () => {
       void api
         .plans()
         .then((plans) => setPlansAttention(needsAttention(plans)))
         .catch(() => undefined);
+      void api
+        .prospects({ due: true })
+        .then((due) => setBusinessDue(due.length))
+        .catch(() => undefined);
+    };
     check();
     const timer = window.setInterval(check, 10000);
     const open = () => setPlansOpen(true);
@@ -210,6 +218,11 @@ export default function App() {
         setDrawerOpen(false);
         document.getElementById("composer")?.focus();
       }}
+      onBusiness={() => {
+        setBusinessOpen(true);
+        setDrawerOpen(false);
+      }}
+      businessDue={businessDue}
       onPlans={() => {
         setPlansOpen(true);
         setDrawerOpen(false);
@@ -402,7 +415,9 @@ export default function App() {
           />
         )}
 
-        {plansOpen && (
+        {businessOpen && <BusinessDialog onClose={() => setBusinessOpen(false)} />}
+
+      {plansOpen && (
         <PlansDialog
           onClose={() => {
             setPlansOpen(false);

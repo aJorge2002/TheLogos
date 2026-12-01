@@ -25,6 +25,18 @@ execution → audit log.
 Decisions awaiting approval: vector dependency (`sqlite-vec`), embedding model download,
 Obsidian vault path and write access, web access. (Code execution: decided — Allow with safeguards.)
 
+## Agora — the business (owner's priority)
+
+| Stage | Scope | Status |
+|---|---|---|
+| A | Business window, Today, daily briefing (a scheduled plan) | ✅ Done |
+| B | Prospects and customers: pipeline, follow-ups, activity log, CSV import, agent tools | ✅ Done |
+| C | Site builder: a one-page site per prospect (copy + Z-Image images), preview, export | Next |
+| D | Outreach drafts: personalised email + site screenshot, compliance footer, approved | Planned |
+| E | Money: quotes, invoices (PDF), expenses, monthly report | Planned |
+| F | Marketing calendar: scheduled posts with branded images | Planned |
+| G | Connections, each approved: OpenStreetMap (businesses without sites), email, publishing | Planned |
+
 ## V1.x — Hardening and polish (candidates)
 
 - Regenerate / edit-and-resend a message

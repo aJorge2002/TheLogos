@@ -223,3 +223,35 @@ class PlanIn(BaseModel):
     # The model every step uses; empty: the model of the chat the plan came from.
     provider: str | None = Field(None, max_length=64)
     model: str | None = Field(None, max_length=200)
+
+
+ProspectStage = Literal["found", "site_built", "contacted", "replied", "won", "lost"]
+
+
+class ProspectIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    category: str | None = Field(None, max_length=100)
+    location: str | None = Field(None, max_length=300)
+    contact: str | None = Field(None, max_length=200)
+    email: str | None = Field(None, max_length=200)
+    phone: str | None = Field(None, max_length=60)
+    website: str | None = Field(None, max_length=300)
+    stage: ProspectStage | None = None
+    next_action: str | None = Field(None, max_length=500)
+    follow_up_on: str | None = Field(None, max_length=10)  # YYYY-MM-DD
+    notes: str | None = Field(None, max_length=5000)
+
+
+class ProspectPatch(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=200)
+    category: str | None = Field(None, max_length=100)
+    location: str | None = Field(None, max_length=300)
+    contact: str | None = Field(None, max_length=200)
+    email: str | None = Field(None, max_length=200)
+    phone: str | None = Field(None, max_length=60)
+    website: str | None = Field(None, max_length=300)
+    stage: ProspectStage | None = None
+    next_action: str | None = Field(None, max_length=500)
+    follow_up_on: str | None = Field(None, max_length=10)  # YYYY-MM-DD, or "" to clear
+    notes: str | None = Field(None, max_length=5000)
+    note: str | None = Field(None, max_length=2000)  # adds a note to the activity log

@@ -157,9 +157,10 @@ def default_tools() -> list[Tool]:
     from backend.mnemosyne.tools import knowledge_tools  # Mnemosyne and Poiesis build on Praxis
     from backend.poiesis.tools import image_tools, marketing_tools
 
+    from backend.agora.tools import business_tools
     from backend.praxis.planner import plan_tools
 
-    return _builtin_tools() + knowledge_tools() + plan_tools() + image_tools() + marketing_tools()
+    return _builtin_tools() + knowledge_tools() + plan_tools() + business_tools() + image_tools() + marketing_tools()
 
 
 def _builtin_tools() -> list[Tool]:

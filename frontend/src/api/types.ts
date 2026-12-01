@@ -376,8 +376,53 @@ export interface Plan {
   /** The model every step uses; null: the model of the chat the plan came from. */
   provider: string | null;
   model: string | null;
+  /** e.g. "briefing" for the daily briefing. */
+  kind?: string | null;
   error: string | null;
   created_at: string;
   updated_at: string;
   steps: PlanStep[];
+}
+
+export type ProspectStage = "found" | "site_built" | "contacted" | "replied" | "won" | "lost";
+
+export interface ProspectEvent {
+  id: number;
+  kind: "created" | "stage" | "update" | "note" | "import";
+  text: string;
+  origin: "user" | "agent";
+  created_at: string;
+}
+
+export interface Prospect {
+  id: number;
+  name: string;
+  category: string;
+  location: string;
+  contact: string;
+  email: string;
+  phone: string;
+  website: string;
+  stage: ProspectStage;
+  next_action: string;
+  follow_up_on: string | null;
+  notes: string;
+  source: string;
+  created_at: string;
+  updated_at: string;
+  has_website: boolean;
+  /** Follow-up date is today or earlier. */
+  due: boolean;
+  events?: ProspectEvent[];
+}
+
+export interface BusinessToday {
+  date: string;
+  due: Prospect[];
+  replied: Prospect[];
+  pipeline: Record<ProspectStage, number>;
+  stages: Record<ProspectStage, string>;
+  total: number;
+  briefing: { plan: Plan; latest: { text: string; at: string | null } | null } | null;
+  plans_attention: number;
 }

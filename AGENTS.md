@@ -11,6 +11,7 @@ Guidance for anyone (human or AI agent) working on The Logos.
   - `nous/` intelligence providers (Ollama, OpenAI-compatible), context management
   - `praxis/` tool execution: tools, file sandbox, policy, safeguards, approvals, agent loop,
     `planner.py` plans (propose → approve → resumable step runner, schedules)
+  - `agora/` business: prospects and customers (`prospects.py`), business tools and the daily briefing (`tools.py`)
   - `poiesis/` making things: image engine (OpenVINO GenAI), generate_image, brand kit, compose_marketing
   - `api/` HTTP routers (system, conversations, chat, incognito, praxis, library, brand, knowledge, plans, phone) · `security.py` cross-origin guard
   - `incognito.py` incognito chats: a throwaway database/Library/workspace per chat, content-free audit

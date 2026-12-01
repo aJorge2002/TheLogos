@@ -148,6 +148,7 @@ class Plans:
         origin_conversation_id: int | None = None,
         provider: str | None = None,
         model: str | None = None,
+        kind: str | None = None,
     ) -> dict[str, Any]:
         title, goal = _clean(title, 120), _clean(goal, 2000)
         steps = _clean_steps(steps)
@@ -156,9 +157,9 @@ class Plans:
         now = _utc()
         with self.store._connect() as conn:
             plan_id = conn.execute(
-                "INSERT INTO plans (title, goal, status, schedule, origin_conversation_id, provider, model, created_at, updated_at) "
-                "VALUES (?, ?, 'proposed', ?, ?, ?, ?, ?, ?)",
-                (title, goal, json.dumps(schedule) if schedule else None, origin_conversation_id, provider, model, now, now),
+                "INSERT INTO plans (title, goal, status, schedule, origin_conversation_id, provider, model, kind, created_at, updated_at) "
+                "VALUES (?, ?, 'proposed', ?, ?, ?, ?, ?, ?, ?)",
+                (title, goal, json.dumps(schedule) if schedule else None, origin_conversation_id, provider, model, kind, now, now),
             ).lastrowid
             conn.executemany(
                 "INSERT INTO plan_steps (plan_id, ordinal, title, instruction) VALUES (?, ?, ?, ?)",
@@ -325,7 +326,10 @@ def _clean_steps(steps: Any) -> list[dict[str, str]]:
 
 
 def step_prompt(plan: dict[str, Any], step: dict[str, Any]) -> str:
+    now = _now()
     lines = [
+        # Models do not know the date; a briefing dated yesterday was seen live without this.
+        f"Today is {now.strftime('%A')} {now.day} {now.strftime('%B %Y')} ({now.date().isoformat()}), {now.strftime('%H:%M')} local time.",
         f"You are carrying out step {step['ordinal']} of {len(plan['steps'])} of a plan the user approved.",
         f"Plan: {plan['title']}",
         f"Goal: {plan['goal']}",

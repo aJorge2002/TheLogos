@@ -13,6 +13,8 @@ import type {
   Memory,
   Passage,
   Plan,
+  Prospect,
+  BusinessToday,
   Vault,
   ModelsResponse,
   Permissions,
@@ -123,6 +125,27 @@ export const api = {
   saveKnowledgeSettings: (values: { vaults: Vault[]; auto: boolean }) =>
     json<{ vaults: Vault[]; auto: boolean }>("/api/knowledge/settings", { method: "PUT", body: JSON.stringify(values) }),
   detectedVaults: () => json<{ name: string; path: string }[]>("/api/knowledge/vaults/detected"),
+  businessToday: () => json<BusinessToday>("/api/business/today"),
+  setUpBriefing: () => json<Plan>("/api/business/briefing", { method: "POST" }),
+  prospects: (filters: { q?: string; stage?: string; due?: boolean; without_website?: boolean } = {}) => {
+    const params = new URLSearchParams();
+    if (filters.q) params.set("q", filters.q);
+    if (filters.stage) params.set("stage", filters.stage);
+    if (filters.due) params.set("due", "true");
+    if (filters.without_website) params.set("without_website", "true");
+    return json<Prospect[]>(`/api/prospects?${params.toString()}`);
+  },
+  prospect: (id: number) => json<Prospect>(`/api/prospects/${id}`),
+  addProspect: (values: Partial<Prospect>) => json<Prospect>("/api/prospects", { method: "POST", body: JSON.stringify(values) }),
+  updateProspect: (id: number, changes: Partial<Prospect> & { note?: string }) =>
+    json<Prospect>(`/api/prospects/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
+  deleteProspect: async (id: number) => {
+    await send(`/api/prospects/${id}`, { method: "DELETE" });
+  },
+  importProspects: async (csv: string) => {
+    const response = await send("/api/prospects/import", { method: "POST", body: csv, headers: { "Content-Type": "text/csv" } });
+    return (await response.json()) as { added: number; skipped: number; errors: string[]; columns: Record<string, string> };
+  },
   plans: () => json<Plan[]>("/api/plans"),
   editPlan: (
     id: number,

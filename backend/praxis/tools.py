@@ -35,6 +35,7 @@ class ToolContext:
     citations: list[dict[str, Any]] | None = None  # passages cited in this turn (shown under the reply)
     plans: Any = None  # plans the model can propose (backend.praxis.planner.Plans)
     conversation_id: int | None = None  # the conversation the tool was called from
+    prospects: Any = None  # the prospect and customer tracker (backend.agora.prospects)
 
 
 @dataclass(frozen=True)

@@ -197,6 +197,7 @@ def test_step_prompts_carry_the_goal_and_earlier_results():
     }
     prompt = step_prompt(plan, plan["steps"][1])
     assert "step 2 of 3" in prompt and "Goal: G" in prompt and "found x" in prompt
+    assert f"({datetime.now().date().isoformat()})" in prompt.splitlines()[0]  # models do not know the date
     assert "2. B (this step)" in prompt and "3. C (later)" in prompt and prompt.rstrip().endswith("what you found or made.")
 
 
