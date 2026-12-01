@@ -1,6 +1,28 @@
 # Progress
 
-## Current status: V2 stage 3 complete — tools that change things (2026-12-01)
+## Current status: Library of Alexandria complete (2026-12-01)
+
+**Verified accomplishments**
+- Settings → Library of Alexandria (and a sidebar shortcut): drag-and-drop or chosen uploads with
+  progress, search, filter by data sets / documents, per-item detail (columns with types and
+  statistics, first rows, sheets, headings, opening text, storage path), confirmed deletion.
+- Formats: CSV, TSV, Excel (.xlsx), JSON, JSONL, PDF, Markdown, text. 50 MB per file; duplicates
+  recognised; unsupported and unreadable files refused cleanly.
+- Model access: `library_catalog`; library readable but never writable; pandas available.
+- Live: the test database migrated v2 → v3 with a backup (7 conversations, 44 messages kept);
+  CSV uploaded through the Library tab; Excel, PDF and Markdown through the API; a duplicate
+  recognised; Excel detail showed both sheets, typed columns and statistics. `qwen3:8b` was
+  asked for revenue per region: it read the catalogue, wrote pandas code with the exact library
+  path, the run asked first (untrusted-content safeguard), and after **Allow once** it answered
+  West 6,622.25 · South 6,279.75 · East 5,944.00 · North 5,604.75 — matching an independent check.
+- Automated tests: **backend 293 passed** (1 skipped), **frontend 39 passed**, typecheck clean.
+
+**Not built yet**: showing charts in the chat; searching inside documents (stage 4 RAG);
+`.xls` and `.docx`.
+
+**Next**: stage 4 — knowledge and RAG over the Library (needs: `sqlite-vec`, an embedding model).
+
+## V2 stage 3 complete — tools that change things (2026-12-01)
 
 **Verified accomplishments**
 - `write_file`, `run_python`, `run_command` through the Praxis path, with bounded execution

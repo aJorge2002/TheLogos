@@ -88,3 +88,23 @@ export function LogosMark({ size = 28 }: { size?: number }) {
     </svg>
   );
 }
+
+/** A temple front: the Library of Alexandria. */
+export const LibraryIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 9.5 12 4l9 5.5H3z" />
+    <path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8" />
+    <path d="M3.5 20.5h17" />
+  </Icon>
+);
+export const UploadIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 16V4M7 9l5-5 5 5" />
+    <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+  </Icon>
+);
+export const ArrowLeftIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M19 12H5M11 6l-6 6 6 6" />
+  </Icon>
+);

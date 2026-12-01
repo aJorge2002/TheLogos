@@ -174,3 +174,57 @@ export type StreamEvent =
       stats: Record<string, number>;
     }
   | { type: "error"; detail: string; status: number; code: string; message: Message | null };
+
+// --- The Library of Alexandria ---------------------------------------------------------
+
+export interface LibraryColumn {
+  name: string;
+  type: "integer" | "number" | "boolean" | "date" | "text" | "empty";
+  missing: number;
+  examples: string[];
+  min?: number;
+  max?: number;
+  mean?: number;
+}
+
+/** What The Logos knows about an item without reading all of it. Fields depend on the format. */
+export interface LibraryProfile {
+  format: string;
+  rows?: number;
+  column_count?: number;
+  columns?: LibraryColumn[];
+  preview?: string[][] | string;
+  encoding?: string;
+  sheet?: string;
+  sheets?: { name: string; rows: number; columns: number }[];
+  structure?: string;
+  keys?: string[];
+  items?: number;
+  pages?: number;
+  title?: string | null;
+  lines?: number;
+  words?: number;
+  characters?: number;
+  headings?: string[];
+}
+
+export interface LibraryItem {
+  id: number;
+  name: string;
+  stored_name: string;
+  kind: "dataset" | "document";
+  format: string;
+  size_bytes: number;
+  sha256: string;
+  profile: LibraryProfile;
+  created_at: string;
+  path: string;
+}
+
+export interface LibraryListing {
+  items: LibraryItem[];
+  total_bytes: number;
+  max_bytes: number;
+  formats: string[];
+  folder: string;
+}

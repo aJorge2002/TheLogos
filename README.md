@@ -99,6 +99,15 @@ models to that service. The interface marks such models and providers as *extern
 Preferences (default model, system prompt, context sizes, temperature) are edited in the
 app under **Settings** and stored in SQLite.
 
+### The Library of Alexandria
+
+Open **Settings → Library of Alexandria** (or the temple icon in the sidebar) to keep documents
+and data sets in The Logos: CSV, TSV, Excel (.xlsx), JSON, PDF, Markdown and text, up to 50 MB
+each. Each item shows its columns, types, statistics and first rows, or its pages, headings and
+opening text. Ask about them in any conversation — *"What is in my library?"*, *"Analyse
+sales.csv from my library"*. The Logos can read library files but never changes or deletes them;
+they are stored in `data\library`.
+
 ### Tools and permissions
 
 Open **Settings → Permissions**:

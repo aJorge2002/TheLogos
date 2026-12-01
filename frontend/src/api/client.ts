@@ -2,6 +2,8 @@ import { readNdjson } from "./stream";
 import type {
   Approval,
   AuditEntry,
+  LibraryItem,
+  LibraryListing,
   Conversation,
   ConversationDetail,
   ModelsResponse,
@@ -94,6 +96,13 @@ export const api = {
   audit: (beforeId?: number, limit = 50) =>
     json<AuditEntry[]>(`/api/audit?limit=${limit}${beforeId ? `&before_id=${beforeId}` : ""}`),
 
+  library: () => json<LibraryListing>("/api/library"),
+  libraryItem: (id: number) => json<LibraryItem>(`/api/library/${id}`),
+  deleteLibraryItem: async (id: number) => {
+    await send(`/api/library/${id}`, { method: "DELETE" });
+  },
+  uploadToLibrary: uploadToLibrary,
+
   /** Send a message and stream the reply. Abort the signal to stop generation. */
   async *sendMessage(
     conversationId: number,
@@ -109,3 +118,36 @@ export const api = {
     yield* readNdjson(response.body);
   },
 };
+
+/**
+ * Upload one file to the Library of Alexandria. The file is sent as the raw request body
+ * (streamed to disk by the server). Uses XMLHttpRequest because fetch cannot report upload progress.
+ */
+export function uploadToLibrary(
+  file: File,
+  onProgress?: (fraction: number) => void,
+): Promise<{ item: LibraryItem; duplicate: boolean }> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", `/api/library?name=${encodeURIComponent(file.name)}`);
+    request.setRequestHeader("Content-Type", "application/octet-stream");
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(event.loaded / event.total);
+    };
+    request.onload = () => {
+      let body: { detail?: string; code?: string } & Partial<{ item: LibraryItem; duplicate: boolean }> = {};
+      try {
+        body = JSON.parse(request.responseText);
+      } catch {
+        // Non-JSON error body; fall back to the status text.
+      }
+      if (request.status >= 200 && request.status < 300 && body.item) {
+        resolve({ item: body.item, duplicate: Boolean(body.duplicate) });
+      } else {
+        reject(new ApiError(body.detail ?? `${request.status} ${request.statusText}`, request.status, body.code));
+      }
+    };
+    request.onerror = () => reject(new ApiError(BACKEND_UNREACHABLE, 0));
+    request.send(file);
+  });
+}

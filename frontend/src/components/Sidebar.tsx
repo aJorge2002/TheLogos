@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import type { Conversation } from "../api/types";
 import { relativeTime } from "../lib/format";
-import { GearIcon, LogosMark, PencilIcon, PlusIcon, TrashIcon } from "./icons";
+import { GearIcon, LibraryIcon, LogosMark, PencilIcon, PlusIcon, TrashIcon } from "./icons";
+import type { SettingsTab } from "./SettingsDialog";
 
 export type Health = "ok" | "degraded" | "down" | "unknown";
 
@@ -15,7 +16,7 @@ interface Props {
   onOpen: (id: number) => void;
   onRename: (id: number, title: string) => Promise<void>;
   onDelete: (conversation: Conversation) => void;
-  onSettings: (tab: "preferences" | "system") => void;
+  onSettings: (tab: SettingsTab) => void;
 }
 
 const HEALTH: Record<Health, { dot: string; label: string }> = {
@@ -133,9 +134,20 @@ export function Sidebar(props: Props) {
           <span className={`h-2 w-2 shrink-0 rounded-full ${HEALTH[health].dot}`} />
           <span className="truncate">{HEALTH[health].label}</span>
         </button>
-        <button type="button" className="icon-btn" onClick={() => props.onSettings("preferences")} aria-label="Settings">
-          <GearIcon size={18} />
-        </button>
+        <div className="flex">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => props.onSettings("library")}
+            aria-label="Library of Alexandria"
+            title="Library of Alexandria"
+          >
+            <LibraryIcon size={18} />
+          </button>
+          <button type="button" className="icon-btn" onClick={() => props.onSettings("preferences")} aria-label="Settings">
+            <GearIcon size={18} />
+          </button>
+        </div>
       </div>
     </aside>
   );

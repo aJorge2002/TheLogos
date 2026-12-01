@@ -24,6 +24,8 @@ Browser (React UI)  ──HTTP──▶  FastAPI (127.0.0.1:8000)
 | `errors.py` | Structured JSON errors `{detail, status[, code]}` |
 | `services.py` | Settings loading, model resolution (which provider/model serves a request) |
 | `mnemosyne/store.py` | Conversation, message and settings persistence |
+| `mnemosyne/library.py` | The Library of Alexandria: streamed uploads, de-duplication, profiling |
+| `api/library.py` | `/api/library` upload, list, detail, delete |
 | `nous/base.py` | Provider protocol, data types, provider error hierarchy |
 | `nous/ollama.py` | Ollama adapter (`/api/tags`, streaming `/api/chat`) |
 | `nous/openai_compat.py` | OpenAI-compatible adapter (`/models`, streaming `/chat/completions`) |
@@ -137,7 +139,7 @@ Additional stream events in conversations: `approval_required`, `approval_resolv
   Validated: names `^[A-Za-z0-9_-]{1,64}$`, object schemas, unique names, at most 64 tools.
 - Conversations run tools only through Praxis (above); `/api/chat` only reports them.
 
-### Data model (`data/logos.db`, schema v2 via `PRAGMA user_version`)
+### Data model (`data/logos.db`, schema v3 via `PRAGMA user_version`)
 
 - `conversations(id, title, provider, model, activity, created_at, updated_at)` —
   `activity` is a monotonic counter used for recency ordering (timestamps can tie on Windows).
@@ -148,6 +150,8 @@ Additional stream events in conversations: `approval_required`, `approval_resolv
 - Migrations run in order in a transaction; before migrating an existing database it is
   copied to `logos.v<N>-backup.db`. Fresh databases are created at v1 and migrated forward.
 - `settings(key, value JSON)` — preferences, and Praxis `permissions`.
+- `library_items(id, name, stored_name, kind, format, size_bytes, sha256 UNIQUE, profile JSON,
+  created_at)` — the Library catalogue; files live in `data/library`.
 
 WAL journaling, foreign keys on, a short-lived connection per operation.
 

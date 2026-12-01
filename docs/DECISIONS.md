@@ -2,6 +2,28 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## The Library of Alexandria (2026-12-01)
+
+- **Owner's request: a Settings tab, "Library of Alexandria", holding everything uploaded.**
+  Also reachable from a temple icon in the sidebar.
+- **New dependencies, owner-approved**: pandas (analysis; models write it far more reliably than
+  plain csv code), openpyxl (Excel), pypdf (PDF text), matplotlib (charts). They are in the app's
+  environment, which `run_python` also uses, so model code can import them.
+- **Raw-body uploads** (`POST /api/library?name=…`) streamed to disk — no multipart dependency,
+  nothing large held in memory; 50 MB per file; rejected uploads leave nothing behind.
+- **Stored under generated names in `data/library`**, catalogued in SQLite (schema v3, backed
+  up first) with a profile: columns, types, missing values, numeric min/max/mean, sample rows,
+  sheets, headings, opening text. A model can understand an item without reading all of it.
+- **De-duplicated by SHA-256**: the same file uploaded twice is stored once.
+- **Read-only for models**: the library folder is a read-only sandbox root — `read_file` can read
+  it, `write_file` cannot touch it; `library_catalog` lists items with full paths. Its output
+  counts as untrusted content (sample rows are the user's data), so running code afterwards asks.
+- **CSV reading is forgiving**: the separator is sniffed (`,` `;` `|` tab) and Windows-1252 is
+  tried after UTF-8 — common for Excel exports.
+- **`.xls` (old Excel) is refused with a hint** to save as `.xlsx`; it would need another library.
+- **matplotlib runs headless** (`MPLBACKEND=Agg`): charts are saved to files; showing images in
+  the chat is not built yet.
+
 ## V2 stage 3 — tools that change things (2026-12-01)
 
 - **Owner's decision: "Allow, with safeguards."** Code tools default to *Ask first* and may be
