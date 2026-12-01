@@ -9,7 +9,8 @@ from typing import Any, Awaitable, Callable, Literal
 from backend.nous import ToolSpec
 from backend.praxis.files import FileSandbox
 
-Risk = Literal["read", "write", "execute", "network"]
+# create: makes something new in the Library (e.g. an image) — never changes or deletes anything.
+Risk = Literal["read", "create", "write", "execute", "network"]
 
 
 class ToolError(Exception):
@@ -29,6 +30,7 @@ class ToolContext:
     sandbox: FileSandbox
     workspace: Path | None = None  # working folder for run_python / run_command
     library: Any = None  # the Library of Alexandria (backend.mnemosyne.library.Library)
+    images: Any = None  # the image engine (backend.poiesis.engine.ImageEngine)
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,8 @@ class Tool:
     run: Callable[[dict[str, Any], ToolContext], Awaitable["str | ToolResult"]]
     needs_roots: bool = False  # only offered once the user has allowed a folder
     untrusted_output: bool = False  # output is outside content (e.g. a file the model did not write)
+    needs_images: bool = False  # only offered when an image model is installed
+    timeout_s: float = 30.0
 
     def spec(self) -> ToolSpec:
         return ToolSpec(self.name, self.description, self.parameters)

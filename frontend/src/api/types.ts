@@ -95,6 +95,15 @@ export interface SystemStatus {
         schema_version: number;
       }
     | { status: "error"; detail: string };
+  images?: {
+    installed: boolean;
+    model: string;
+    device: string;
+    loaded: boolean;
+    generating: boolean;
+    last: { seconds: number; size: string; steps: number } | null;
+    sizes: Record<string, string>;
+  };
   settings: Settings;
 }
 

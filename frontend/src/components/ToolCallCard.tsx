@@ -1,3 +1,4 @@
+import { api } from "../api/client";
 import type { Approval, Message, ToolCall } from "../api/types";
 import { AttachmentList } from "./Attachments";
 import { CodeBlock } from "./Markdown";
@@ -9,6 +10,9 @@ const LABELS: Record<string, { title: string; ask: string }> = {
   write_file: { title: "Write a file", ask: "write this file" },
   run_python: { title: "Run Python", ask: "run this Python script" },
   run_command: { title: "Run a command", ask: "run this PowerShell command" },
+  generate_image: { title: "Create an image", ask: "create this image" },
+  compose_marketing: { title: "Compose a marketing image", ask: "compose this marketing image" },
+  library_catalog: { title: "Check the library", ask: "list your library" },
 };
 
 /** Arguments shown as a code block rather than inline. */
@@ -60,7 +64,13 @@ interface Props {
 export function ToolCallCard({ call, result, approval, deciding, live, onDecide }: Props) {
   const label = LABELS[call.name] ?? { title: call.name, ask: `use ${call.name}` };
   const state = toolState(result, approval, live);
-  const style = STATE_STYLE[state];
+  const style =
+    state === "running" && (call.name === "generate_image" || call.name === "compose_marketing")
+      ? { label: call.name === "generate_image" ? "Creating… (about 20–60 s)" : "Composing…", className: "text-bronze-bright" }
+      : STATE_STYLE[state];
+  const references = ["reference_image", "image", "logo"]
+    .map((key) => call.arguments?.[key])
+    .filter((value): value is number => typeof value === "number");
   const code = CODE_ARGUMENTS[call.name];
   const args = Object.entries(call.arguments ?? {}).filter(([name]) => name !== code?.name);
   const codeText = code ? call.arguments?.[code.name] : undefined;
@@ -84,6 +94,16 @@ export function ToolCallCard({ call, result, approval, deciding, live, onDecide 
         <div className="mt-1.5 space-y-0.5">
           {args.map(([name, value]) => (
             <Argument key={name} name={name} value={value} />
+          ))}
+        </div>
+      )}
+
+      {references.length > 0 && (
+        <div className="mt-1.5 flex gap-2">
+          {references.map((id) => (
+            <a key={id} href={api.libraryFileUrl(id)} target="_blank" rel="noopener noreferrer" title={`Library item ${id}`}>
+              <img src={api.libraryFileUrl(id)} alt={`Reference image ${id}`} className="h-14 w-14 rounded border border-line object-cover" />
+            </a>
           ))}
         </div>
       )}

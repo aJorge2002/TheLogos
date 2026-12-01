@@ -324,6 +324,34 @@ function SystemPanel({ status, backendDown, models, modelsError, activeModel, on
         )}
       </Section>
 
+      <Section title="Image creation">
+        {status?.images ? (
+          <>
+            <Row label="Status">
+              <span className="inline-flex items-center gap-2">
+                <Indicator ok={status.images.installed} warn />
+                {status.images.installed
+                  ? status.images.generating
+                    ? "Creating an image…"
+                    : status.images.loaded
+                      ? "Ready (model loaded)"
+                      : "Ready (loads on first use)"
+                  : "No image model installed"}
+              </span>
+            </Row>
+            <Row label="Model">{status.images.model}</Row>
+            <Row label="Device">{status.images.device}</Row>
+            {status.images.last && (
+              <Row label="Last image">
+                {status.images.last.size}, {status.images.last.steps} steps, {status.images.last.seconds} s
+              </Row>
+            )}
+          </>
+        ) : (
+          <p className="text-muted">Unavailable.</p>
+        )}
+      </Section>
+
       <Section title="Local storage">
         {storage?.status === "ok" ? (
           <>

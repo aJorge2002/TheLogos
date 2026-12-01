@@ -27,6 +27,8 @@ class AppConfig:
     openai_label: str = "OpenAI-compatible"
     allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost")
     frontend_dist: Path | None = PROJECT_ROOT / "frontend" / "dist"
+    image_model: str = "juggernaut-xl-v9-int8-ov"  # folder in data/models
+    image_device: str = "GPU"
 
     @property
     def db_path(self) -> Path:
@@ -55,6 +57,10 @@ class AppConfig:
             kwargs["openai_base_url"] = base
             kwargs["openai_api_key"] = get("LOGOS_OPENAI_API_KEY")
             kwargs["openai_label"] = get("LOGOS_OPENAI_LABEL") or cls.openai_label
+        if image_model := get("LOGOS_IMAGE_MODEL"):
+            kwargs["image_model"] = image_model
+        if image_device := get("LOGOS_IMAGE_DEVICE"):
+            kwargs["image_device"] = image_device
         if hosts := get("LOGOS_ALLOWED_HOSTS"):
             kwargs["allowed_hosts"] = tuple(h.strip() for h in hosts.split(",") if h.strip())
         return cls(**kwargs)

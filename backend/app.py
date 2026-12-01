@@ -15,6 +15,7 @@ from backend.config import AppConfig
 from backend.errors import install_error_handlers
 from backend.mnemosyne import Mnemosyne
 from backend.mnemosyne.library import Library
+from backend.poiesis import ImageEngine
 from backend.nous import OllamaProvider, OpenAICompatibleProvider, Provider, ProviderRegistry
 from backend.security import DEV_SERVER_PORT, OriginGuard
 from backend.praxis import ApprovalBroker, default_tools
@@ -53,6 +54,7 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.state.workspace = config.data_dir / "workspace"  # where run_python / run_command run
     app.state.workspace.mkdir(parents=True, exist_ok=True)
     app.state.library = Library(store, config.data_dir / "library")  # the Library of Alexandria
+    app.state.images = ImageEngine(config.data_dir / "models", config.image_model, config.image_device)
 
     # Refuse state-changing requests made by other websites (CSRF protection).
     app.add_middleware(OriginGuard, hosts=config.allowed_hosts, ports=(config.port, DEV_SERVER_PORT))

@@ -112,6 +112,7 @@ async def status(
         "providers": provider_status,
         "default_provider": settings.default_provider or registry.default_id,
         "storage": storage,
+        "images": request.app.state.images.status(),
         "settings": settings.model_dump(),
     }
 

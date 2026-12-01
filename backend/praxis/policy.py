@@ -11,7 +11,9 @@ Mode = Literal["allow", "ask", "deny"]
 
 # Defaults by risk. Reading inside folders the user allowed is allowed; anything that can
 # change something or reach the network asks first.
-DEFAULT_MODES: dict[str, Mode] = {"read": "allow", "write": "ask", "execute": "ask", "network": "ask"}
+DEFAULT_MODES: dict[str, Mode] = {"read": "allow", "create": "allow", "write": "ask", "execute": "ask", "network": "ask"}
+# Risks that stay automatic after untrusted content: they cannot change, delete or send anything.
+_SAFE_AFTER_UNTRUSTED = {"read", "create"}
 SETTINGS_KEY = "permissions"
 
 
@@ -57,7 +59,7 @@ def decide(
         return Decision("deny", "Denied by your permission settings")
     if danger:
         return Decision("ask", f"Safeguard: this {danger}", kind="danger")
-    if tainted and tool.risk != "read":
+    if tainted and tool.risk not in _SAFE_AFTER_UNTRUSTED:
         # Outside content (a file, a web page) could be steering the model.
         return Decision("ask", "Safeguard: this follows untrusted content the model has read", kind="untrusted")
     if mode == "allow":
@@ -67,14 +69,16 @@ def decide(
     return Decision("ask", "Your permission settings ask first")
 
 
-def offered_tools(tools: list[Any], permissions: Permissions) -> list[Any]:
+def offered_tools(tools: list[Any], permissions: Permissions, *, images_ready: bool = False) -> list[Any]:
     """The tools the model is told about. Denied tools are not offered at all."""
     if not permissions.tools_enabled:
         return []
     return [
         tool
         for tool in tools
-        if mode_for(tool, permissions) != "deny" and (not tool.needs_roots or permissions.roots)
+        if mode_for(tool, permissions) != "deny"
+        and (not tool.needs_roots or permissions.roots)
+        and (not getattr(tool, "needs_images", False) or images_ready)
     ]
 
 

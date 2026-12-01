@@ -103,3 +103,14 @@ describe("library shapes", () => {
     expect(shapeOf({ format: "ttf", family: "Cinzel", style: "Regular" })).toBe("Cinzel Regular");
   });
 });
+
+describe("image creation in the chat", () => {
+  it("shows progress and the reference image while creating", () => {
+    const call = { id: "c3", name: "generate_image", arguments: { prompt: "a lighthouse at dawn", reference_image: 4, size: "banner" } };
+    render(<ToolCallCard call={call} live />);
+    expect(screen.getByText("Create an image")).toBeTruthy();
+    expect(screen.getByText("Creating… (about 20–60 s)")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Reference image 4" }).getAttribute("src")).toBe("/api/library/4/file");
+    expect(screen.getByText("a lighthouse at dawn")).toBeTruthy();
+  });
+});

@@ -176,6 +176,7 @@ async def send_message(
         broker=request.app.state.broker,
         workspace=request.app.state.workspace,
         library=request.app.state.library,
+        images=request.app.state.images,
     )
 
     start = {

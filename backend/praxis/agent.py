@@ -52,6 +52,7 @@ class ToolRuntime:
     broker: ApprovalBroker
     workspace: Path | None = None  # where run_python / run_command run
     library: Any = None  # the Library of Alexandria: readable by file tools, never writable
+    images: Any = None  # the image engine, when an image model is installed
     sandbox: FileSandbox = field(init=False)
 
     def __post_init__(self) -> None:
@@ -60,7 +61,9 @@ class ToolRuntime:
 
     @property
     def offered(self) -> list[Tool]:
-        return offered_tools(self.tools, self.permissions)
+        return offered_tools(
+            self.tools, self.permissions, images_ready=self.images is not None and self.images.installed
+        )
 
     def find(self, name: str) -> Tool | None:
         return next((tool for tool in self.offered if tool.name == name), None)
@@ -286,8 +289,8 @@ async def run_turn(
                         else:
                             started = time.monotonic()
                             try:
-                                with anyio.fail_after(TOOL_TIMEOUT_S):
-                                    output = await tool.run(call.arguments, ToolContext(runtime.sandbox, runtime.workspace, runtime.library))  # type: ignore[union-attr]
+                                with anyio.fail_after(tool.timeout_s):
+                                    output = await tool.run(call.arguments, ToolContext(runtime.sandbox, runtime.workspace, runtime.library, runtime.images))  # type: ignore[union-attr]
                                     if isinstance(output, ToolResult):
                                         result, produced = _clip(output.text), output.attachments
                                     else:
