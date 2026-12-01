@@ -15,12 +15,29 @@ from backend.nous.base import (
     ModelNotFound,
     ProviderError,
     StreamEvent,
+    ToolCall,
+    ToolSpec,
+    ToolsNotSupported,
     extract_error_message,
     is_local_url,
     map_transport_error,
+    new_tool_call_id,
+    parse_tool_arguments,
 )
 
 _STAT_KEYS = ("total_duration", "load_duration", "prompt_eval_count", "eval_count", "eval_duration")
+
+
+def _wire_message(message: ChatMessage) -> dict:
+    """Ollama's chat message format, including tool calls and tool results."""
+    wire: dict = {"role": message.role, "content": message.content}
+    if message.tool_calls:
+        wire["tool_calls"] = [
+            {"function": {"name": call.name, "arguments": call.arguments}} for call in message.tool_calls
+        ]
+    if message.role == "tool" and message.tool_name:
+        wire["tool_name"] = message.tool_name
+    return wire
 
 
 class OllamaProvider:
@@ -80,10 +97,24 @@ class OllamaProvider:
             if isinstance(item, dict) and isinstance(item.get("name"), str)
         ]
 
+    def _tool_call(self, raw: dict) -> ToolCall:
+        function = raw.get("function") if isinstance(raw, dict) else None
+        name = function.get("name") if isinstance(function, dict) else None
+        if not isinstance(name, str) or not name:
+            raise InvalidUpstreamResponse(f"{self.label} returned a tool call without a name")
+        arguments = parse_tool_arguments(function.get("arguments"), self.label)
+        return ToolCall(raw.get("id") or new_tool_call_id(), name, arguments)
+
     async def stream_chat(
-        self, model: str, messages: list[ChatMessage], options: GenerationOptions
+        self,
+        model: str,
+        messages: list[ChatMessage],
+        options: GenerationOptions,
+        tools: list[ToolSpec] | None = None,
     ) -> AsyncIterator[StreamEvent]:
-        payload: dict = {"model": model, "messages": [m.as_dict() for m in messages], "stream": True}
+        payload: dict = {"model": model, "messages": [_wire_message(m) for m in messages], "stream": True}
+        if tools:
+            payload["tools"] = [tool.as_dict() for tool in tools]
         model_options = {}
         if options.temperature is not None:
             model_options["temperature"] = options.temperature
@@ -100,6 +131,8 @@ class OllamaProvider:
                         detail = extract_error_message(response)
                         if response.status_code == 404:
                             raise ModelNotFound(f"Model {model} not available: {detail}")
+                        if "does not support tools" in detail:
+                            raise ToolsNotSupported(f"Model {model} does not support tools: {detail}")
                         raise ProviderError(f"{self.label} error (HTTP {response.status_code}): {detail}")
 
                     async for line in response.aiter_lines():
@@ -118,6 +151,8 @@ class OllamaProvider:
                             yield StreamEvent("thinking", message["thinking"])
                         if message.get("content"):
                             yield StreamEvent("content", message["content"])
+                        for raw_call in message.get("tool_calls") or []:
+                            yield StreamEvent("tool_call", tool_call=self._tool_call(raw_call))
                         if chunk.get("done"):
                             stats = {k: chunk[k] for k in _STAT_KEYS if k in chunk}
                             yield StreamEvent("done", stats=stats)

@@ -6,6 +6,8 @@ added without changing either.
 
 from __future__ import annotations
 
+import json
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Literal, Protocol, runtime_checkable
 from urllib.parse import urlparse
@@ -16,12 +18,50 @@ LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
 @dataclass(frozen=True)
+class ToolSpec:
+    """A tool offered to the model: a name, a description and a JSON-schema object."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+    def as_dict(self) -> dict[str, Any]:
+        # The function-tool wire format shared by Ollama and OpenAI-compatible APIs.
+        return {
+            "type": "function",
+            "function": {"name": self.name, "description": self.description, "parameters": self.parameters},
+        }
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """A model's request to call a tool. Reporting a call never executes it."""
+
+    id: str
+    name: str
+    arguments: dict[str, Any]
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"id": self.id, "name": self.name, "arguments": self.arguments}
+
+
+def new_tool_call_id() -> str:
+    return f"call_{uuid.uuid4().hex[:12]}"
+
+
+@dataclass(frozen=True)
 class ChatMessage:
+    """A provider-neutral chat message.
+
+    ``assistant`` messages may carry ``tool_calls``; ``tool`` messages carry a tool result
+    and identify the call by ``tool_name`` (Ollama) and/or ``tool_call_id`` (OpenAI).
+    """
+
     role: str
     content: str
-
-    def as_dict(self) -> dict[str, str]:
-        return {"role": self.role, "content": self.content}
+    tool_calls: tuple[ToolCall, ...] = ()
+    tool_name: str | None = None
+    tool_call_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -39,9 +79,10 @@ class GenerationOptions:
 
 @dataclass(frozen=True)
 class StreamEvent:
-    type: Literal["content", "thinking", "done"]
+    type: Literal["content", "thinking", "tool_call", "done"]
     text: str = ""
     stats: dict[str, Any] | None = None
+    tool_call: ToolCall | None = None
 
 
 class ProviderError(Exception):
@@ -76,6 +117,25 @@ class InvalidUpstreamResponse(ProviderError):
     code = "invalid_upstream_response"
 
 
+class ToolsNotSupported(ProviderError):
+    status_code = 400
+    code = "tools_unsupported"
+
+
+def parse_tool_arguments(raw: Any, label: str) -> dict[str, Any]:
+    """Tool arguments arrive as an object (Ollama) or a JSON string (OpenAI)."""
+    if raw is None or raw == "":
+        return {}
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError as exc:
+            raise InvalidUpstreamResponse(f"{label} returned a tool call with invalid arguments: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise InvalidUpstreamResponse(f"{label} returned a tool call whose arguments are not an object")
+    return raw
+
+
 @runtime_checkable
 class Provider(Protocol):
     id: str
@@ -89,7 +149,11 @@ class Provider(Protocol):
     async def list_models(self) -> list[ModelInfo]: ...
 
     def stream_chat(
-        self, model: str, messages: list[ChatMessage], options: GenerationOptions
+        self,
+        model: str,
+        messages: list[ChatMessage],
+        options: GenerationOptions,
+        tools: list[ToolSpec] | None = None,
     ) -> AsyncIterator[StreamEvent]: ...
 
 

@@ -2,6 +2,23 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## V2 stage 1 — tool-calling plumbing (2026-11-30)
+
+- **Report tool calls, never execute them, until Praxis exists** — executing anything needs the
+  permission, approval and audit layer (stage 2). Stage 1 only moves tools and tool calls
+  between the API and providers.
+- **Tools only on the stateless `/api/chat`** — conversations stay tool-free so the chat UI and
+  stored history are unchanged; no database migration in this stage.
+- **Provider-neutral types** (`ToolSpec`, `ToolCall`, extended `ChatMessage`), with each provider
+  serialising its own wire format; `ChatMessage.as_dict()` was removed for that reason.
+- **Tool messages identify their call by `tool_name` and/or `tool_call_id`** — Ollama matches by
+  name, OpenAI requires the id; the API accepts both and the OpenAI provider rejects a tool
+  result without an id (`400`).
+- **Malformed tool calls fail loudly** (`502 invalid_upstream_response`) rather than being
+  dropped, and models without tool support give `400 tools_unsupported`.
+- **Live evidence**: all 8 installed Ollama models report the `tools` capability; `qwen3:8b`
+  and `logos-reasoning` (gpt-oss) completed a two-turn round trip through `/api/chat`.
+
 ## V1 (2026-11-30)
 
 ### Backend

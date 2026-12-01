@@ -1,6 +1,29 @@
 # Progress
 
-## Current status: V1 complete (2026-11-30)
+## Current status: V2 stage 1 complete — tool-calling plumbing (2026-11-30)
+
+**V1 capability audit** (2026-11-30): conversation persistence, model selection, streaming and
+cancellation, and the Ollama provider are implemented and verified; the OpenAI-compatible
+provider is implemented but unverified against a real server. Cross-session memory, tool
+calling, code/terminal/file/web access, ingestion, embeddings, vectors, RAG, Obsidian,
+planning, permissions and audit logging were not implemented. No system prompt claims any
+of them.
+
+**Stage 1 verified accomplishments**
+- Tool specs, tool calls and tool results flow through `nous` for Ollama and OpenAI-compatible
+  providers (streamed, fragment reassembly, id generation, argument decoding, error mapping).
+- Stateless `POST /api/chat` accepts and validates `tools`, streams `tool_call` events, and
+  accepts tool results back. Nothing is executed by the server.
+- Live: `qwen3:8b` and `logos-reasoning` each called `list_directory`, received a (fixed,
+  non-executed) result and answered from it. Conversation streaming re-checked unchanged.
+- Automated tests: **backend 108 passed** (21 new), **frontend 16 passed**, typecheck clean.
+
+**Next implementation task — stage 2 (Praxis core)**: tool registry, permission policy,
+approvals, append-only audit log and the agent loop, starting with read-only tools.
+Prerequisites from stage 0 that stage 2 needs: schema v2 (tool messages, runs, audit),
+Origin/CSRF protection for the approval endpoint, and runs decoupled from the HTTP request.
+
+## V1 complete (2026-11-30)
 
 ### Audit findings at takeover (2026-11-29)
 

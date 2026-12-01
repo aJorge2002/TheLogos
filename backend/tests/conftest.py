@@ -32,6 +32,7 @@ class FakeProvider:
         self.thinking = list(thinking)
         self.list_error = list_error
         self.stream_error = stream_error
+        self.tool_calls = []
         self.calls = []
         self.closed = 0
 
@@ -44,14 +45,16 @@ class FakeProvider:
             raise self.list_error
         return [ModelInfo(name, self.id) for name in self.models]
 
-    async def stream_chat(self, model, messages, options):
-        self.calls.append({"model": model, "messages": messages, "options": options})
+    async def stream_chat(self, model, messages, options, tools=None):
+        self.calls.append({"model": model, "messages": messages, "options": options, "tools": tools})
         try:
             for text in self.thinking:
                 yield StreamEvent("thinking", text)
             for text in self.chunks:
                 await anyio.sleep(0)
                 yield StreamEvent("content", text)
+            for call in self.tool_calls:
+                yield StreamEvent("tool_call", tool_call=call)
             if self.stream_error:
                 raise self.stream_error
             yield StreamEvent("done", stats={"eval_count": len(self.chunks)})

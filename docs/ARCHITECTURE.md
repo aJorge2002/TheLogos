@@ -45,7 +45,7 @@ Browser (React UI)  ──HTTP──▶  FastAPI (127.0.0.1:8000)
 | `PATCH /api/conversations/{id}` | Rename |
 | `DELETE /api/conversations/{id}` | Delete (cascades to messages) |
 | `POST /api/conversations/{id}/messages` | Send a message, stream the reply (NDJSON) |
-| `POST /api/chat` | Stateless streaming chat (nothing stored) |
+| `POST /api/chat` | Stateless streaming chat (nothing stored); accepts `tools` and tool-call history |
 
 Interactive documentation: <http://127.0.0.1:8000/docs>.
 
@@ -62,6 +62,23 @@ Interactive documentation: <http://127.0.0.1:8000/docs>.
    The generator closes the upstream stream in a shielded scope — which makes Ollama stop
    generating — and stores the partial reply as `cancelled`.
 7. On startup, any message still `streaming` (process killed mid-reply) becomes `interrupted`.
+
+### Tool calling (V2 stage 1 — plumbing only)
+
+`nous` carries tools end to end, but **nothing executes them**:
+
+- `ToolSpec(name, description, parameters)` — a tool offered to the model (function-tool format).
+- `ToolCall(id, name, arguments)` — a model's request; arrives as a `tool_call` stream event.
+- `ChatMessage` gains `tool_calls` (assistant), `tool_name` and `tool_call_id` (role `tool`).
+- `Provider.stream_chat(..., tools=None)`. Ollama: tools and tool history in its native format,
+  `message.tool_calls` decoded (object or JSON-string arguments, ids generated when missing),
+  "does not support tools" → `400 tools_unsupported`. OpenAI-compatible: fragmented
+  `delta.tool_calls` reassembled by index and emitted on `finish_reason` / `[DONE]`.
+- Only the stateless `POST /api/chat` accepts `tools`; it streams `tool_call` events and lists
+  them in `done.tool_calls`, so a client can run its own loop by sending `tool` results back.
+  Validated: names `^[A-Za-z0-9_-]{1,64}$`, object schemas, unique names, at most 64 tools.
+- Conversations never offer tools. Execution, permissions, approvals and auditing are stage 2
+  (Praxis); tool messages are not yet persisted (the `messages.role` constraint still excludes `tool`).
 
 ### Data model (`data/logos.db`, schema v1 via `PRAGMA user_version`)
 

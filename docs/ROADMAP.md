@@ -5,6 +5,24 @@
 Launch the app, choose a local model, hold a streaming conversation, stop generation, close and
 reopen, and find previous conversations. See [PROGRESS.md](PROGRESS.md).
 
+## V2 — Controlled tools, knowledge, agents
+
+Every model action follows one path: tool registry → permission policy → user approval →
+execution → audit log.
+
+| Stage | Scope | Status |
+|---|---|---|
+| 0 | Foundations: schema v2, token-aware context, model capability discovery, Origin/CSRF checks, runs decoupled from HTTP | Planned |
+| 1 | Tool-calling plumbing in Nous and `/api/chat` | ✅ Done |
+| 2 | Praxis core: registry, policy, approvals, audit log, agent loop, UI; read-only tools first | Next |
+| 3 | Write/execute tools: file write, Python, terminal (approval-gated), opt-in web fetch | Planned |
+| 4 | Knowledge: embeddings, ingestion jobs, hybrid FTS5 + vector search, RAG with citations, approved memories | Planned |
+| 5 | Obsidian: vault indexing, read tools, approved writes to a `Logos/` folder | Planned |
+| 6 | Planning: structured plans, plan approval, resumable step runner, roles | Planned |
+
+Decisions awaiting approval: vector dependency (`sqlite-vec`), embedding model download,
+unsandboxed vs sandboxed code execution, Obsidian vault path and write access, web access.
+
 ## V1.x — Hardening and polish (candidates)
 
 - Regenerate / edit-and-resend a message

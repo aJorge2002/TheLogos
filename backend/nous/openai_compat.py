@@ -20,10 +20,62 @@ from backend.nous.base import (
     ModelNotFound,
     ProviderError,
     StreamEvent,
+    ToolCall,
+    ToolSpec,
     extract_error_message,
     is_local_url,
     map_transport_error,
+    new_tool_call_id,
+    parse_tool_arguments,
 )
+
+
+def _wire_message(message: ChatMessage) -> dict:
+    """OpenAI chat-completions message format, including tool calls and tool results."""
+    wire: dict = {"role": message.role, "content": message.content}
+    if message.tool_calls:
+        wire["tool_calls"] = [
+            {
+                "id": call.id,
+                "type": "function",
+                "function": {"name": call.name, "arguments": json.dumps(call.arguments)},
+            }
+            for call in message.tool_calls
+        ]
+    if message.role == "tool":
+        if not message.tool_call_id:
+            raise ProviderError(
+                "Tool results sent to an OpenAI-compatible provider need a tool_call_id", status_code=400
+            )
+        wire["tool_call_id"] = message.tool_call_id
+    return wire
+
+
+class _ToolCallAssembler:
+    """Rebuilds tool calls that arrive as fragments across stream chunks."""
+
+    def __init__(self, label: str) -> None:
+        self.label = label
+        self._parts: dict[int, dict[str, str]] = {}
+
+    def add(self, fragment: dict) -> None:
+        part = self._parts.setdefault(int(fragment.get("index", 0)), {"id": "", "name": "", "arguments": ""})
+        if fragment.get("id"):
+            part["id"] = fragment["id"]
+        function = fragment.get("function") or {}
+        part["name"] += function.get("name") or ""
+        part["arguments"] += function.get("arguments") or ""
+
+    def drain(self) -> list[ToolCall]:
+        calls = []
+        for index in sorted(self._parts):
+            part = self._parts[index]
+            if not part["name"]:
+                raise InvalidUpstreamResponse(f"{self.label} returned a tool call without a name")
+            arguments = parse_tool_arguments(part["arguments"], self.label)
+            calls.append(ToolCall(part["id"] or new_tool_call_id(), part["name"], arguments))
+        self._parts.clear()
+        return calls
 
 
 class OpenAICompatibleProvider:
@@ -91,11 +143,18 @@ class OpenAICompatibleProvider:
         ]
 
     async def stream_chat(
-        self, model: str, messages: list[ChatMessage], options: GenerationOptions
+        self,
+        model: str,
+        messages: list[ChatMessage],
+        options: GenerationOptions,
+        tools: list[ToolSpec] | None = None,
     ) -> AsyncIterator[StreamEvent]:
-        payload: dict = {"model": model, "messages": [m.as_dict() for m in messages], "stream": True}
+        payload: dict = {"model": model, "messages": [_wire_message(m) for m in messages], "stream": True}
         if options.temperature is not None:
             payload["temperature"] = options.temperature
+        if tools:
+            payload["tools"] = [tool.as_dict() for tool in tools]
+        pending = _ToolCallAssembler(self.label)
 
         try:
             async with self._client(self.timeout) as client:
@@ -109,6 +168,8 @@ class OpenAICompatibleProvider:
                             continue  # blank separators and SSE comments
                         data = line[len("data:"):].strip()
                         if data == "[DONE]":
+                            for call in pending.drain():
+                                yield StreamEvent("tool_call", tool_call=call)
                             yield StreamEvent("done", stats={})
                             return
                         try:
@@ -125,6 +186,11 @@ class OpenAICompatibleProvider:
                                 yield StreamEvent("thinking", delta["reasoning_content"])
                             if delta.get("content"):
                                 yield StreamEvent("content", delta["content"])
+                            for fragment in delta.get("tool_calls") or []:
+                                pending.add(fragment)
+                            if choice.get("finish_reason"):
+                                for call in pending.drain():
+                                    yield StreamEvent("tool_call", tool_call=call)
         except httpx.HTTPError as exc:
             raise map_transport_error(exc, self.label, self.base_url) from exc
 

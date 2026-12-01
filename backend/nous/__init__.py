@@ -15,6 +15,9 @@ from backend.nous.base import (
     ProviderTimeout,
     ProviderUnavailable,
     StreamEvent,
+    ToolCall,
+    ToolSpec,
+    ToolsNotSupported,
 )
 from backend.nous.context import build_context
 from backend.nous.ollama import OllamaProvider
@@ -35,5 +38,8 @@ __all__ = [
     "ProviderTimeout",
     "ProviderUnavailable",
     "StreamEvent",
+    "ToolCall",
+    "ToolSpec",
+    "ToolsNotSupported",
     "build_context",
 ]

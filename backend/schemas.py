@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 DEFAULT_SYSTEM_PROMPT = (
     "You are The Logos, a private personal AI assistant running on the user's own "
@@ -103,14 +103,73 @@ class SendMessageRequest(BaseModel):
     provider: str | None = Field(None, max_length=64)
 
 
+TOOL_NAME_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
+MAX_TOOLS = 64
+
+
+class ToolFunctionIn(BaseModel):
+    name: str = Field(..., pattern=TOOL_NAME_PATTERN)
+    description: str = Field("", max_length=4000)
+    parameters: dict[str, Any] = Field(default_factory=lambda: {"type": "object", "properties": {}})
+
+    @field_validator("parameters")
+    @classmethod
+    def _object_schema(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if value.get("type") != "object":
+            raise ValueError("parameters must be a JSON schema of type 'object'")
+        return value
+
+
+class ToolIn(BaseModel):
+    """A tool definition in the function-tool format used by Ollama and OpenAI."""
+
+    type: Literal["function"] = "function"
+    function: ToolFunctionIn
+
+
+class ToolCallFunctionIn(BaseModel):
+    name: str = Field(..., pattern=TOOL_NAME_PATTERN)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+class ToolCallIn(BaseModel):
+    id: str | None = Field(None, max_length=128)
+    function: ToolCallFunctionIn
+
+
 class ChatMessageIn(BaseModel):
-    role: Literal["system", "user", "assistant"]
-    content: str
+    role: Literal["system", "user", "assistant", "tool"]
+    content: str = ""
+    tool_calls: list[ToolCallIn] = Field(default_factory=list, max_length=MAX_TOOLS)
+    tool_name: str | None = Field(None, pattern=TOOL_NAME_PATTERN)
+    tool_call_id: str | None = Field(None, max_length=128)
+
+    @model_validator(mode="after")
+    def _tool_fields(self) -> "ChatMessageIn":
+        if self.role == "tool" and not (self.tool_name or self.tool_call_id):
+            raise ValueError("tool messages need tool_name or tool_call_id")
+        if self.tool_calls and self.role != "assistant":
+            raise ValueError("only assistant messages can contain tool_calls")
+        return self
 
 
 class ChatRequest(BaseModel):
-    """Stateless chat (no persistence)."""
+    """Stateless chat (no persistence).
+
+    ``tools`` are offered to the model; any tool calls it makes are returned to the
+    client. The server never executes them.
+    """
 
     messages: list[ChatMessageIn] = Field(..., min_length=1)
     model: str | None = Field(None, max_length=200)
     provider: str | None = Field(None, max_length=64)
+    tools: list[ToolIn] | None = Field(None, max_length=MAX_TOOLS)
+
+    @field_validator("tools")
+    @classmethod
+    def _unique_tool_names(cls, value: list[ToolIn] | None) -> list[ToolIn] | None:
+        names = [tool.function.name for tool in value or []]
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        if duplicates:
+            raise ValueError(f"Duplicate tool name: {', '.join(duplicates)}")
+        return value

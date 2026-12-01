@@ -5,12 +5,16 @@ Both endpoints stream NDJSON events (one JSON object per line):
     {"type": "start", ...}                     metadata about the reply
     {"type": "thinking", "text": "..."}        reasoning tokens (reasoning models only)
     {"type": "delta", "text": "..."}           answer tokens
-    {"type": "done", "message": {...}, "stats": {...}}
+    {"type": "tool_call", "tool_call": {...}}  the model asks for a tool (stateless chat only)
+    {"type": "done", "message": {...}, "tool_calls": [...], "stats": {...}}
     {"type": "error", "detail": "...", "status": 503, "code": "..."}
 
 Cancellation: when the client disconnects (e.g. the user presses Stop), Starlette
 cancels the response. The generator closes the upstream provider stream — which
 stops generation in Ollama — and persists the partial reply as ``cancelled``.
+
+Tool calls are reported, never executed: running tools requires the permission,
+approval and audit layer (Praxis), which conversations do not use yet.
 """
 
 from __future__ import annotations
@@ -32,8 +36,11 @@ from backend.nous import (
     Provider,
     ProviderError,
     ProviderRegistry,
+    ToolCall,
+    ToolSpec,
     build_context,
 )
+from backend.nous.base import new_tool_call_id
 from backend.schemas import ChatRequest, SendMessageRequest
 from backend.services import load_settings, resolve_model
 
@@ -57,10 +64,12 @@ async def stream_reply(
     options: GenerationOptions,
     start_event: dict[str, Any],
     persist: Persist | None = None,
+    tools: list[ToolSpec] | None = None,
 ) -> AsyncIterator[str]:
     """Relay a provider stream as NDJSON events; persist the outcome if asked."""
     content: list[str] = []
     thinking: list[str] = []
+    tool_calls: list[dict[str, Any]] = []
     state = "streaming"
 
     def save(**fields: Any) -> dict[str, Any] | None:
@@ -68,7 +77,7 @@ async def stream_reply(
             return None
         return persist(content="".join(content), thinking="".join(thinking) or None, **fields)
 
-    upstream = provider.stream_chat(model, context, options)
+    upstream = provider.stream_chat(model, context, options, tools=tools)
     try:
         yield _line(start_event)
         stats: dict[str, Any] = {}
@@ -79,11 +88,16 @@ async def stream_reply(
             elif event.type == "thinking":
                 thinking.append(event.text)
                 yield _line({"type": "thinking", "text": event.text})
+            elif event.type == "tool_call" and event.tool_call is not None:
+                tool_calls.append(event.tool_call.as_dict())
+                yield _line({"type": "tool_call", "tool_call": event.tool_call.as_dict()})
             elif event.type == "done":
                 stats = event.stats or {}
         state = "complete"
         message = save(status="complete")
-        yield _line({"type": "done", "message": message, "content": "".join(content), "stats": stats})
+        yield _line(
+            {"type": "done", "message": message, "content": "".join(content), "tool_calls": tool_calls, "stats": stats}
+        )
     except ProviderError as exc:
         state = "error"
         message = save(status="error", error=str(exc))
@@ -166,11 +180,27 @@ async def chat(
     """Stateless streaming chat; nothing is persisted."""
     settings = load_settings(store)
     provider, model = await resolve_model(registry, settings, body.provider, body.model)
-    context = [ChatMessage(m.role, m.content) for m in body.messages]
+    context = [
+        ChatMessage(
+            m.role,
+            m.content,
+            tool_calls=tuple(
+                ToolCall(c.id or new_tool_call_id(), c.function.name, c.function.arguments) for c in m.tool_calls
+            ),
+            tool_name=m.tool_name,
+            tool_call_id=m.tool_call_id,
+        )
+        for m in body.messages
+    ]
+    tools = (
+        [ToolSpec(t.function.name, t.function.description, t.function.parameters) for t in body.tools]
+        if body.tools
+        else None
+    )
     options = GenerationOptions(temperature=settings.temperature, num_ctx=settings.num_ctx)
     start = {"type": "start", "provider": provider.id, "model": model}
     return StreamingResponse(
-        stream_reply(provider, model, context, options, start),
+        stream_reply(provider, model, context, options, start, tools=tools),
         media_type=NDJSON,
         headers=STREAM_HEADERS,
     )

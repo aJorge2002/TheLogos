@@ -84,6 +84,13 @@ export interface SystemStatus {
   settings: Settings;
 }
 
+/** A model's request to call a tool. The server reports it; it never executes it. */
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
 export type StreamEvent =
   | {
       type: "start";
@@ -95,5 +102,12 @@ export type StreamEvent =
     }
   | { type: "thinking"; text: string }
   | { type: "delta"; text: string }
-  | { type: "done"; message: Message | null; content: string; stats: Record<string, number> }
+  | { type: "tool_call"; tool_call: ToolCall }
+  | {
+      type: "done";
+      message: Message | null;
+      content: string;
+      tool_calls: ToolCall[];
+      stats: Record<string, number>;
+    }
   | { type: "error"; detail: string; status: number; code: string; message: Message | null };
