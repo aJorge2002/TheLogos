@@ -189,10 +189,46 @@ async def converse(
 
     settings = load_settings(settings_store)
     provider, model = await resolve_model(registry, settings, body.provider, body.model)
+    turn = await begin_turn(
+        request.app,
+        store=store,
+        settings_store=settings_store,
+        conversation=conversation,
+        content=body.content,
+        attached=attached,
+        provider=provider,
+        model=model,
+        library=library,
+        workspace=workspace,
+        tools=tools,
+    )
+    return StreamingResponse(turn, media_type=NDJSON, headers=STREAM_HEADERS)
 
-    user_message = store.add_message(conversation_id, "user", body.content, attachments=attached or None)
+
+async def begin_turn(
+    app: Any,
+    *,
+    store: Any,
+    settings_store: Mnemosyne,
+    conversation: dict[str, Any],
+    content: str,
+    attached: list[dict[str, Any]],
+    provider: Provider,
+    model: str,
+    library: Any,
+    workspace: Any,
+    tools: list[Any],
+    approval_timeout_s: float | None = None,
+    plans: Any = None,
+) -> AsyncIterator[str]:
+    """Store the user's message and start the reply (agent loop, NDJSON events). Shared by chats,
+    incognito chats and plan steps, so every turn gets the same memories, knowledge, tools,
+    approvals and audit."""
+    settings = load_settings(settings_store)
+    conversation_id = conversation["id"]
+    user_message = store.add_message(conversation_id, "user", content, attachments=attached or None)
     if conversation["message_count"] == 0 and conversation["title"] == DEFAULT_TITLE:
-        store.rename_conversation(conversation_id, _title_from(body.content or ", ".join(a["name"] for a in attached)))
+        store.rename_conversation(conversation_id, _title_from(content or ", ".join(a["name"] for a in attached)))
     store.touch_conversation(conversation_id, provider.id, model)
     assistant = store.add_message(
         conversation_id, "assistant", "", status="streaming", provider=provider.id, model=model
@@ -200,16 +236,19 @@ async def converse(
     runtime = ToolRuntime(
         tools=tools,
         permissions=load_permissions(settings_store),
-        broker=request.app.state.broker,
+        broker=app.state.broker,
         workspace=workspace,
         library=library,
-        images=request.app.state.images,
-        knowledge=getattr(request.app.state, "knowledge", None),
+        images=app.state.images,
+        knowledge=getattr(app.state, "knowledge", None),
+        plans=plans if plans is not None else getattr(app.state, "plans", None),
+        conversation_id=conversation_id,
+        approval_timeout_s=approval_timeout_s,
     )
     system_prompt = settings.system_prompt
     if runtime.knowledge is not None:
         # What The Logos knows: approved memories, and passages clearly related to this message.
-        passages = await runtime.knowledge.relevant(body.content)
+        passages = await runtime.knowledge.relevant(content)
         runtime.citations.extend(citation(p, i) for i, p in enumerate(passages, start=1))
         system_prompt = "\n\n".join(
             part for part in (system_prompt.strip(), runtime.knowledge.memory_prompt(), passages_prompt(passages)) if part
@@ -225,22 +264,18 @@ async def converse(
         "tools": [tool.name for tool in runtime.offered],
     }
     options = GenerationOptions(temperature=settings.temperature, num_ctx=settings.num_ctx)
-    return StreamingResponse(
-        run_turn(
-            store=store,
-            provider=provider,
-            model=model,
-            options=options,
-            conversation_id=conversation_id,
-            assistant=assistant,
-            start_event=start,
-            system_prompt=system_prompt,
-            max_messages=settings.context_max_messages,
-            runtime=runtime,
-            vision="vision" in await _capabilities(provider, model),
-        ),
-        media_type=NDJSON,
-        headers=STREAM_HEADERS,
+    return run_turn(
+        store=store,
+        provider=provider,
+        model=model,
+        options=options,
+        conversation_id=conversation_id,
+        assistant=assistant,
+        start_event=start,
+        system_prompt=system_prompt,
+        max_messages=settings.context_max_messages,
+        runtime=runtime,
+        vision="vision" in await _capabilities(provider, model),
     )
 
 

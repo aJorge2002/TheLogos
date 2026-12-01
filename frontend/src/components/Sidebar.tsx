@@ -13,6 +13,9 @@ interface Props {
   streamingId: number | null;
   health: Health;
   onNew: () => void;
+  /** Open the Plans window; ``plansAttention`` counts plans waiting for the user. */
+  onPlans: () => void;
+  plansAttention: number;
   /** Start a chat that keeps nothing. */
   onIncognito: () => void;
   incognito: boolean;
@@ -62,6 +65,14 @@ export function Sidebar(props: Props) {
           title="Nothing is saved: no history, no uploads, no images"
         >
           <MaskIcon /> Incognito chat
+        </button>
+        <button type="button" onClick={props.onPlans} className="btn-ghost mt-1.5 w-full justify-start">
+          <span aria-hidden="true" className="w-4 text-center font-mono text-xs">☰</span> Plans
+          {props.plansAttention > 0 && (
+            <span className="ml-auto rounded-full bg-bronze px-1.5 text-xs text-obsidian" aria-label={`${props.plansAttention} need you`}>
+              {props.plansAttention}
+            </span>
+          )}
         </button>
       </div>
 

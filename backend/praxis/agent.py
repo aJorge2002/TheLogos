@@ -54,6 +54,9 @@ class ToolRuntime:
     library: Any = None  # the Library of Alexandria: readable by file tools, never writable
     images: Any = None  # the image engine, when an image model is installed
     knowledge: Any = None  # indexed Library and vault notes, memories
+    plans: Any = None  # plans the model can propose (backend.praxis.planner.Plans)
+    conversation_id: int | None = None  # the conversation this turn belongs to
+    approval_timeout_s: float | None = None  # how long approvals wait (plans run unattended: longer)
     citations: list[dict[str, Any]] = field(default_factory=list)  # passages cited this turn
     sandbox: FileSandbox = field(init=False)
 
@@ -279,6 +282,7 @@ async def run_turn(
                                 tool_call_id=call.id,
                                 conversation_id=conversation_id,
                                 kind=decision.kind,
+                                timeout_s=runtime.approval_timeout_s,  # type: ignore[union-attr]
                             )
                             try:
                                 # Stopping can land on this yield or during the wait: both count.
@@ -303,7 +307,7 @@ async def run_turn(
                             started = time.monotonic()
                             try:
                                 with anyio.fail_after(tool.timeout_s):
-                                    output = await tool.run(call.arguments, ToolContext(runtime.sandbox, runtime.workspace, runtime.library, runtime.images, runtime.knowledge, runtime.citations))  # type: ignore[union-attr]
+                                    output = await tool.run(call.arguments, ToolContext(runtime.sandbox, runtime.workspace, runtime.library, runtime.images, runtime.knowledge, runtime.citations, runtime.plans, runtime.conversation_id))  # type: ignore[union-attr]
                                     if isinstance(output, ToolResult):
                                         result, produced = _clip(output.text), output.attachments
                                     else:

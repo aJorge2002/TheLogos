@@ -196,11 +196,11 @@ def test_untrusted_content_forces_approval_for_non_read_tools():
 def test_offered_tools():
     tools = list(TOOLS.values())
     # Without a folder, only tools that do not touch files are offered.
-    assert [t.name for t in offered_tools(tools, Permissions())] == ["current_time", "library_catalog", "run_python", "run_command", "remember", "compose_marketing"]
+    assert [t.name for t in offered_tools(tools, Permissions())] == ["current_time", "library_catalog", "run_python", "run_command", "remember", "propose_plan", "compose_marketing"]
     with_folder = Permissions(roots=["C:/Notes"])
     assert {t.name for t in offered_tools(tools, with_folder)} == {
         "current_time", "list_directory", "read_file", "library_catalog", "write_file", "run_python", "run_command",
-        "remember", "compose_marketing",
+        "remember", "propose_plan", "compose_marketing",
     }
     # Knowledge tools appear once they can do something: something indexed, a vault, writing allowed.
     every = frozenset({"knowledge", "vault", "vault_write"})

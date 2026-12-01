@@ -10,6 +10,8 @@ import { ModelSelector } from "./components/ModelSelector";
 import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
 import { Sidebar, type Health } from "./components/Sidebar";
 import { Splash, markSplashSeen, shouldShowSplash } from "./components/Splash";
+import { PlansDialog, needsAttention } from "./components/PlansDialog";
+import { OPEN_PLANS_EVENT } from "./components/ToolCallCard";
 import { useChat } from "./hooks/useChat";
 import { useSystem } from "./hooks/useSystem";
 
@@ -38,6 +40,26 @@ export default function App() {
   const [deleting, setDeleting] = useState(false);
   // The app loads behind the opening sequence, so data is ready when it fades.
   const [splash, setSplash] = useState(shouldShowSplash);
+  const [plansOpen, setPlansOpen] = useState(false);
+  const [plansAttention, setPlansAttention] = useState(0);
+
+  // Plans waiting for a review or an approval show on the sidebar; a proposed plan in the chat
+  // opens the Plans window from its card.
+  useEffect(() => {
+    const check = () =>
+      void api
+        .plans()
+        .then((plans) => setPlansAttention(needsAttention(plans)))
+        .catch(() => undefined);
+    check();
+    const timer = window.setInterval(check, 10000);
+    const open = () => setPlansOpen(true);
+    window.addEventListener(OPEN_PLANS_EVENT, open);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener(OPEN_PLANS_EVENT, open);
+    };
+  }, []);
 
   const { models, settings } = system;
   const activeModel = useMemo(
@@ -188,6 +210,11 @@ export default function App() {
         setDrawerOpen(false);
         document.getElementById("composer")?.focus();
       }}
+      onPlans={() => {
+        setPlansOpen(true);
+        setDrawerOpen(false);
+      }}
+      plansAttention={plansAttention}
       onOpen={(id) => {
         void chat.openConversation(id);
         setDrawerOpen(false);
@@ -375,7 +402,17 @@ export default function App() {
           />
         )}
 
-        {pendingDelete && (
+        {plansOpen && (
+        <PlansDialog
+          onClose={() => {
+            setPlansOpen(false);
+            void api.plans().then((plans) => setPlansAttention(needsAttention(plans))).catch(() => undefined);
+          }}
+          onOpenConversation={(id) => void chat.openConversation(id)}
+        />
+      )}
+
+      {pendingDelete && (
           <ConfirmDialog
             title="Delete conversation"
             message={

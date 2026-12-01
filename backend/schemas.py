@@ -208,3 +208,15 @@ class KnowledgeSettingsIn(BaseModel):
 
 class MemoryIn(BaseModel):
     text: str = Field(..., min_length=1, max_length=500)
+
+
+class PlanStepIn(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+    instruction: str = Field(..., min_length=1, max_length=4000)
+
+
+class PlanIn(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+    goal: str = Field(..., min_length=1, max_length=2000)
+    steps: list[PlanStepIn] = Field(..., min_length=1, max_length=12)
+    schedule: str | None = Field(None, max_length=60)  # 'daily 08:00', 'weekdays 07:30', … or empty

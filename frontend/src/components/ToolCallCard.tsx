@@ -13,13 +13,23 @@ const LABELS: Record<string, { title: string; ask: string }> = {
   generate_image: { title: "Create an image", ask: "create this image" },
   compose_marketing: { title: "Compose a marketing image", ask: "compose this marketing image" },
   library_catalog: { title: "Check the library", ask: "list your library" },
+  search_knowledge: { title: "Search your knowledge", ask: "search your documents and notes" },
+  remember: { title: "Remember", ask: "remember this" },
+  list_notes: { title: "List notes", ask: "list your notes" },
+  read_note: { title: "Read a note", ask: "read this note" },
+  write_note: { title: "Write a note", ask: "write this note in your vault" },
+  propose_plan: { title: "Propose a plan", ask: "propose this plan" },
 };
+
+/** Opens the Plans window (App listens), e.g. from a proposed plan in the chat. */
+export const OPEN_PLANS_EVENT = "logos:open-plans";
 
 /** Arguments shown as a code block rather than inline. */
 const CODE_ARGUMENTS: Record<string, { name: string; language: string }> = {
   run_python: { name: "code", language: "python" },
   run_command: { name: "command", language: "powershell" },
   write_file: { name: "content", language: "text" },
+  write_note: { name: "content", language: "markdown" },
 };
 
 const PREVIEW_CHARS = 4000;
@@ -67,7 +77,7 @@ export function ToolCallCard({ call, result, approval, deciding, live, onDecide 
   const state = toolState(result, approval, live);
   const style =
     state === "running" && (call.name === "generate_image" || call.name === "compose_marketing")
-      ? { label: call.name === "generate_image" ? "Creating… (about 20–60 s)" : "Composing…", className: "text-bronze-bright" }
+      ? { label: call.name === "generate_image" ? "Creating… (about 40 s; high quality ≈ 1.5 min)" : "Composing…", className: "text-bronze-bright" }
       : STATE_STYLE[state];
   const references = ["reference_image", "image", "logo"]
     .map((key) => call.arguments?.[key])
@@ -121,7 +131,9 @@ export function ToolCallCard({ call, result, approval, deciding, live, onDecide 
           <p className="text-sm text-ivory">Allow The Logos to {label.ask}?</p>
           <p className={`mt-0.5 text-xs ${safeguard ? "text-amber" : "text-muted"}`}>
             {approval.reason}
-            {approval.risk !== "read" && !safeguard ? ` · ${approval.risk === "execute" ? "Runs code on this computer" : "Changes files"}` : ""}
+            {approval.risk !== "read" && !safeguard
+              ? ` · ${approval.risk === "execute" ? "Runs code on this computer" : call.name === "remember" ? "Kept in every future chat" : "Changes files"}`
+              : ""}
           </p>
           <div className="mt-2.5 flex flex-wrap justify-end gap-2">
             <button type="button" className="btn-ghost" disabled={deciding} onClick={() => onDecide?.(approval, false)}>
@@ -149,6 +161,12 @@ export function ToolCallCard({ call, result, approval, deciding, live, onDecide 
         <div className="mt-2">
           <AttachmentList attachments={result.attachments} size="large" />
         </div>
+      )}
+
+      {call.name === "propose_plan" && state === "done" && (
+        <button type="button" className="btn-primary mt-2 py-1 text-sm" onClick={() => window.dispatchEvent(new Event(OPEN_PLANS_EVENT))}>
+          Review plan
+        </button>
       )}
 
       {result && (

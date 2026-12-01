@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 DEFAULT_TITLE = "New conversation"
 MAX_TITLE_LENGTH = 200
 
@@ -206,6 +206,45 @@ PRAGMA user_version = 5;
 COMMIT;
 """
 
+# V6: plans — multi-step work the user approved, run step by step (resumable), optionally on a
+# schedule. Each plan works in its own conversation, so every step is visible in the history.
+_MIGRATE_V6 = """
+BEGIN;
+CREATE TABLE plans (
+    id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+    title                   TEXT NOT NULL,
+    goal                    TEXT NOT NULL,
+    status                  TEXT NOT NULL CHECK (status IN
+        ('proposed', 'approved', 'running', 'waiting', 'paused', 'done', 'failed', 'cancelled', 'rejected')),
+    schedule                TEXT,              -- JSON (see backend/praxis/planner.py), NULL = run once
+    next_run_at             TEXT,              -- UTC ISO time the next run is due
+    runs                    INTEGER NOT NULL DEFAULT 0,
+    last_run_at             TEXT,
+    origin_conversation_id  INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+    conversation_id         INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+    provider                TEXT,
+    model                   TEXT,
+    error                   TEXT,
+    created_at              TEXT NOT NULL,
+    updated_at              TEXT NOT NULL
+);
+CREATE TABLE plan_steps (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id      INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+    ordinal      INTEGER NOT NULL,
+    title        TEXT NOT NULL,
+    instruction  TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'done', 'failed', 'skipped')),
+    result       TEXT,
+    error        TEXT,
+    started_at   TEXT,
+    finished_at  TEXT
+);
+CREATE INDEX idx_plan_steps_plan ON plan_steps(plan_id, ordinal);
+PRAGMA user_version = 6;
+COMMIT;
+"""
+
 _JSON_MESSAGE_FIELDS = ("tool_calls", "attachments", "citations")
 
 
@@ -283,6 +322,11 @@ class Mnemosyne:
                 if not fresh:
                     self._backup(conn, version)
                 conn.executescript(_MIGRATE_V5)
+                version = 5
+            if version < 6:
+                if not fresh:
+                    self._backup(conn, version)
+                conn.executescript(_MIGRATE_V6)
         finally:
             conn.close()
 

@@ -29,6 +29,7 @@ class PendingApproval:
     created_at: str
     expires_at: str
     kind: str = "rule"  # rule | danger | untrusted — only "rule" approvals can be remembered
+    timeout_s: float = DEFAULT_TIMEOUT_S
     event: anyio.Event = field(default_factory=anyio.Event, repr=False)
     approved: bool | None = None
 
@@ -65,8 +66,11 @@ class ApprovalBroker:
         tool_call_id: str,
         conversation_id: int | None = None,
         kind: str = "rule",
+        timeout_s: float | None = None,
     ) -> PendingApproval:
+        """``timeout_s``: how long this one waits (chats: the default; unattended plans: longer)."""
         now = datetime.now(timezone.utc)
+        timeout_s = timeout_s or self.timeout_s
         approval = PendingApproval(
             id=secrets.token_urlsafe(12),
             tool=tool,
@@ -76,8 +80,9 @@ class ApprovalBroker:
             tool_call_id=tool_call_id,
             conversation_id=conversation_id,
             kind=kind,
+            timeout_s=timeout_s,
             created_at=now.isoformat(timespec="seconds"),
-            expires_at=(now + timedelta(seconds=self.timeout_s)).isoformat(timespec="seconds"),
+            expires_at=(now + timedelta(seconds=timeout_s)).isoformat(timespec="seconds"),
         )
         self._pending[approval.id] = approval
         return approval
@@ -95,7 +100,7 @@ class ApprovalBroker:
     async def wait(self, approval: PendingApproval) -> tuple[bool, str]:
         """Return (approved, decided_by). Times out as a denial."""
         try:
-            with anyio.move_on_after(self.timeout_s):
+            with anyio.move_on_after(approval.timeout_s):
                 await approval.event.wait()
             if approval.approved is None:
                 return False, "timeout"

@@ -3,6 +3,9 @@
 ## Current status: Images and marketing complete (2026-12-01)
 
 **Verified accomplishments**
+- Planning (2026-12-01): live on a throwaway copy with qwen3:8b — the model proposed a 2-step Solwise
+  review, which ran after approval (5.6 min), both steps searched the vault, 11 notes cited. Step
+  focus is uneven with an 8B model. Real app migrated to schema v6 with backup.
 - Knowledge + Obsidian (2026-12-01): live — Second Brain indexed (55 notes, 221 passages, 26 s);
   "What is the PB outreach pilot?" answered from the notes with citations; "hi" gets none.
 - Region edits (2026-12-01): keep the photo's full size (live: 1536x1024 in, 1536x1024 out); large
@@ -32,7 +35,7 @@
   subline and button; both steps allowed automatically and audited. A reference image attached in
   chat was used via its library id by a model without vision (variation in 24 s).
 - Live migrations v3 → v4 with backup.
-- Automated tests: **backend 415 passed** (+1 GPU test passing on demand), **frontend 52 passed**.
+- Automated tests: **backend 427 passed** (+1 GPU test passing on demand), **frontend 52 passed**.
 
 **Known limitations**: one image model (Juggernaut-XL); no dedicated inpainting model (edits are
 masked image-to-image); image creation pauses chat models on the shared GPU; local quality is below

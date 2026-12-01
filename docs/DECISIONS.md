@@ -2,6 +2,26 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Planning — V2 stage 6 (2026-12-01)
+
+- **Owner's choice**: scheduled plans run while The Logos is open (no Windows scheduled task); a
+  run missed while it was closed happens once on the next start.
+- **The model proposes, the user approves**: `propose_plan` (risk `create`) only stores a proposal.
+  The Plans window shows it to review, edit, approve or reject; nothing runs before approval.
+- **Every step is an ordinary turn** (`begin_turn`, shared with chats and incognito): same memories,
+  knowledge, tools, permission policy, safeguards, approvals and audit. Steps run in the plan's own
+  conversation ("Plan: …"), so everything they did is in the history.
+- **Approvals in unattended steps wait 12 hours** (chats: 10 minutes) and appear in the Plans
+  window; the plan shows "Needs your approval" meanwhile. Approvals now carry their own timeout.
+- **Resumable**: step state is in SQLite (schema v6); after a restart the interrupted step runs
+  again, finished steps never repeat, and later steps see earlier results in their prompt.
+- **Pause** stops after the current step; **cancel** stops now; a failed step stops the plan.
+- **No recursion, no incognito**: plan steps are not offered `propose_plan`; incognito chats
+  cannot propose plans (a plan would outlive the chat).
+- Schedules: `daily HH:MM`, `weekdays HH:MM`, `weekly <day> HH:MM`, `every N hours`, or once.
+- Status updates only set allow-listed columns; all values are bound parameters.
+- Roles (different models per step) deferred: a plan runs with the model of the chat it came from.
+
 ## Knowledge and Obsidian — V2 stages 4–5 (2026-12-01)
 
 - **Owner's choices**: embedding model `qwen3-embedding:0.6b` via Ollama (local, 0.6 GB); vault

@@ -33,6 +33,8 @@ class ToolContext:
     images: Any = None  # the image engine (backend.poiesis.engine.ImageEngine)
     knowledge: Any = None  # indexed Library and vault notes, memories (backend.mnemosyne.knowledge)
     citations: list[dict[str, Any]] | None = None  # passages cited in this turn (shown under the reply)
+    plans: Any = None  # plans the model can propose (backend.praxis.planner.Plans)
+    conversation_id: int | None = None  # the conversation the tool was called from
 
 
 @dataclass(frozen=True)

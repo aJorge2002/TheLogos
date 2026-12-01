@@ -12,6 +12,7 @@ import type {
   KnowledgeStatus,
   Memory,
   Passage,
+  Plan,
   Vault,
   ModelsResponse,
   Permissions,
@@ -122,6 +123,14 @@ export const api = {
   saveKnowledgeSettings: (values: { vaults: Vault[]; auto: boolean }) =>
     json<{ vaults: Vault[]; auto: boolean }>("/api/knowledge/settings", { method: "PUT", body: JSON.stringify(values) }),
   detectedVaults: () => json<{ name: string; path: string }[]>("/api/knowledge/vaults/detected"),
+  plans: () => json<Plan[]>("/api/plans"),
+  editPlan: (id: number, plan: { title: string; goal: string; steps: { title: string; instruction: string }[]; schedule: string }) =>
+    json<Plan>(`/api/plans/${id}`, { method: "PUT", body: JSON.stringify(plan) }),
+  planAction: (id: number, action: "approve" | "reject" | "run" | "pause" | "resume" | "cancel") =>
+    json<Plan>(`/api/plans/${id}/${action}`, { method: "POST" }),
+  deletePlan: async (id: number) => {
+    await send(`/api/plans/${id}`, { method: "DELETE" });
+  },
   memories: () => json<Memory[]>("/api/memories"),
   addMemory: (text: string) => json<Memory>("/api/memories", { method: "POST", body: JSON.stringify({ text }) }),
   updateMemory: (id: number, text: string) =>

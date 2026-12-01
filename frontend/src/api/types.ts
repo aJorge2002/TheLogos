@@ -345,3 +345,36 @@ export interface PhonePairLink {
   qr: string; // SVG data URI
   expires_in: number; // seconds
 }
+
+export type PlanStatus = "proposed" | "approved" | "running" | "waiting" | "paused" | "done" | "failed" | "cancelled" | "rejected";
+
+export interface PlanStep {
+  id: number;
+  ordinal: number;
+  title: string;
+  instruction: string;
+  status: "pending" | "running" | "done" | "failed" | "skipped";
+  result: string | null;
+  error: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+/** Multi-step work the user approved; it runs step by step in its own conversation. */
+export interface Plan {
+  id: number;
+  title: string;
+  goal: string;
+  status: PlanStatus;
+  schedule: Record<string, unknown> | null;
+  schedule_text: string;
+  next_run_at: string | null;
+  runs: number;
+  last_run_at: string | null;
+  origin_conversation_id: number | null;
+  conversation_id: number | null;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+  steps: PlanStep[];
+}

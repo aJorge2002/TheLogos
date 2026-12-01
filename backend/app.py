@@ -13,11 +13,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend import __version__
-from backend.api import brand, chat, conversations, incognito, knowledge, library, phone, praxis, system
+from backend.api import brand, chat, conversations, incognito, knowledge, library, phone, plans, praxis, system
 from backend.config import AppConfig
 from backend.errors import install_error_handlers
 from backend.incognito import IncognitoSessions
 from backend.mnemosyne.knowledge import Knowledge
+from backend.praxis.planner import PlanRunner, Plans
 from backend.phone import PhoneGate, PhonePairing, lan_addresses
 from backend.mnemosyne import Mnemosyne
 from backend.mnemosyne.library import Library
@@ -65,7 +66,9 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         syncing = asyncio.create_task(app.state.knowledge.run_forever(config.knowledge_sync_s))
+        planning = asyncio.create_task(app.state.plan_runner.run_forever())
         yield
+        planning.cancel()
         syncing.cancel()
         app.state.incognito.end_all()  # incognito chats never outlive the server
 
@@ -83,6 +86,8 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.state.knowledge = Knowledge(  # indexed Library and Obsidian notes, memories
         store, app.state.library, _embedder(app.state.registry, config.embed_model), model=config.embed_model
     )
+    app.state.plans = Plans(store)  # multi-step work the user approved (backend/praxis/planner.py)
+    app.state.plan_runner = PlanRunner(app)
     app.state.incognito = IncognitoSessions(config.data_dir / "incognito", store)  # chats that keep nothing
     app.state.images = ImageEngine(
         config.data_dir / "models", config.image_model, config.image_device, edit_model=config.image_edit_model
@@ -110,6 +115,7 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.include_router(praxis.router)
     app.include_router(library.router)
     app.include_router(knowledge.router)
+    app.include_router(plans.router)
     app.include_router(brand.router)
     app.include_router(phone.router)
 

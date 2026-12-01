@@ -56,7 +56,8 @@ async def send(
         library=session.library,
         workspace=session.workspace,
         # Tools whose purpose is saving files into the user's folders are not offered.
-        tools=[tool for tool in request.app.state.tools if tool.risk != "write"],
+        # Nothing an incognito chat makes may outlive it: no plans either.
+        tools=[tool for tool in request.app.state.tools if tool.risk != "write" and tool.name != "propose_plan"],
     )
 
 

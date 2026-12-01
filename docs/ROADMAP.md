@@ -20,7 +20,7 @@ execution → audit log.
 | 3c | Poiesis: images in chat, local image generation (text, reference, edit), marketing kit | ✅ Done |
 | 4 | Knowledge: embeddings, ingestion of the Library, hybrid FTS5 + vector search, RAG with citations, approved memories | ✅ Done |
 | 5 | Obsidian: vault indexing, read tools, approved writes to a `Logos/` folder | ✅ Done |
-| 6 | Planning: structured plans, plan approval, resumable step runner, roles | Planned |
+| 6 | Planning: structured plans, plan approval, resumable step runner, schedules (roles deferred) | ✅ Done |
 
 Decisions awaiting approval: vector dependency (`sqlite-vec`), embedding model download,
 Obsidian vault path and write access, web access. (Code execution: decided — Allow with safeguards.)
