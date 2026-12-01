@@ -48,7 +48,12 @@ COPY = {
     "cta_secondary": "See what we bake",
     "seo_title": "Crumb & Co Bakery — fresh bread and cakes",
     "seo_description": "A neighbourhood bakery baking bread, pastries and celebration cakes by hand.",
-    "image_prompts": ["a bakery counter with fresh loaves", "sourdough loaves on a rack", "croissants on a tray", "a decorated cake"],
+    "image_prompts": [
+        "a bakery counter with fresh loaves in morning light",
+        "sourdough loaves cooling on a wooden rack",
+        "golden croissants on a baking tray, close up",
+        "a simple decorated celebration cake on a stand",
+    ],
 }
 EMAIL = {
     "subject": "A website for Crumb & Co",
@@ -254,6 +259,8 @@ def test_copy_validation_refuses_invented_facts():
             validate_copy({**COPY, "about": bad})
     with pytest.raises(ValueError, match="8 words"):
         validate_copy({**COPY, "hero_headline": "one two three four five six seven eight nine"})
+    with pytest.raises(ValueError, match="image prompt"):
+        validate_copy({**COPY, "image_prompts": ["hero", "installation", "maintenance", "repair"]})
     with pytest.raises(ValueError, match="services"):
         validate_copy({**COPY, "services": COPY["services"][:2]})
     assert invented_facts("Fresh bread every morning") == []
@@ -290,6 +297,7 @@ def test_build_from_a_name_makes_a_site_and_hands_off_to_outreach(app, company, 
         assert photo.width == 1600 and photo.format == "JPEG"
     assert len(app.state.images.requests) == 4
     assert app.state.images.requests[0].size == "banner"
+    assert "bakery business" in app.state.images.requests[1].prompt and "Daily bread" in app.state.images.requests[1].prompt
     record = json.loads((folder / "site.json").read_text(encoding="utf-8"))
     assert record["theme"] == "editorial" and record["category"] == "bakery"
     assert any("assumed 'bakery'" in note for note in record["assumptions"])
@@ -357,7 +365,15 @@ def test_an_interrupted_build_resumes_at_its_phase(app, company, provider, confi
 
     # A restart puts running orders back in the queue; a retry does the same for a failed one.
     company.orders.set(order["id"], "running")
-    assert company.orders.recover() == 1 and company.orders.get(order["id"])["status"] == "queued"
+    newer = company.build("Northside HVAC")
+    older = company.orders.create("web_studio", "build_site", prospect_id=newer["prospect_id"])  # stand-in, same department
+    assert company.orders.recover() == [order["id"]] and company.orders.get(order["id"])["status"] == "queued"
+    with app.state.store._connect() as conn:  # make the interrupted order the newest in the queue
+        conn.execute("UPDATE work_orders SET id = 100 WHERE id = ?", (order["id"],))
+    order = company.orders.get(100)
+    assert company.orders.next_queued("web_studio")["id"] == newer["id"]  # oldest first …
+    assert company.orders.next_queued("web_studio", {100})["id"] == 100  # … but interrupted work resumes first
+    company.cancel(older["id"])
     done = run(company, order["id"])
     assert done["status"] == "done"
     assert len(provider.prompts) == asked  # understanding and copy were not repeated

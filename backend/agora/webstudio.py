@@ -20,7 +20,9 @@ import logging
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -54,6 +56,7 @@ _INVENTED = [
     (re.compile(r"\b(licen[cs]ed|certified|accredited|insured|registered|qualified)\b", re.I), "licences or certifications"),
     (re.compile(r"\+?\d[\d\s().-]{7,}\d"), "a phone number"),
     (re.compile(r"\b(guarantee|guaranteed|24/7|same[- ]day|free (quote|estimate|delivery|consultation)s?)\b", re.I), "promises about service terms"),
+    (re.compile(r"\b(deliver|delivers|delivered|delivering|delivery|deliveries|opening hours|open (daily|every|from|until)|family[- ](run|owned)|our (team|staff) of|permanent home|new location|emergenc(y|ies)|call[- ]outs?|responds? (promptly|quickly|fast))\b", re.I), "details about how they operate"),
     (re.compile(r"(#1\b|\bnumber one\b|\bbest in (town|the area|the city|the region)\b|\b(market|industry)[- ]leading\b)", re.I), "rankings"),
 ]
 
@@ -78,7 +81,14 @@ def validate_understanding(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def invented_facts(text: str) -> list[str]:
-    return [label for pattern, label in _INVENTED if pattern.search(text)]
+    """What the copy claims without being told, quoting the words (seen live: a small model
+    repeats the same claim when only told the category)."""
+    found = []
+    for pattern, label in _INVENTED:
+        matches = list(dict.fromkeys(m.group(0).strip() for m in pattern.finditer(text)))
+        if matches:
+            found.append(f"{label}: " + ", ".join(f"'{m}'" for m in matches[:4]))
+    return found
 
 
 def validate_copy(data: dict[str, Any]) -> dict[str, Any]:
@@ -130,13 +140,17 @@ def validate_copy(data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(prompts, list) or len(prompts) != 4 or not all(isinstance(p, str) and p.strip() for p in prompts):
         raise ValueError("image_prompts must be a list of exactly 4 non-empty strings (hero, then one per service)")
     content["image_prompts"] = [" ".join(p.split())[:600] for p in prompts]
+    if any(len(p.split()) < 6 for p in content["image_prompts"]):
+        # Seen live: the model copied the template's labels ("hero", "installation").
+        raise ValueError("each image prompt must be a full photographic description of 10-25 words, not a label")
 
     words = json.dumps({k: v for k, v in content.items() if k != "image_prompts"}, ensure_ascii=False)
     found = invented_facts(words)
     if found:
         raise ValueError(
-            "the copy states facts nobody gave you (" + ", ".join(found) + "). Remove them: no years, awards, reviews, "
-            "prices, licences or certifications, phone numbers, guarantees or rankings"
+            "the copy states facts nobody gave you — " + "; ".join(found) + ". Rewrite every sentence (headline, services, "
+            "FAQs included) that contains those words so it no longer says them; no years, awards, reviews, prices, "
+            "licences, phone numbers, guarantees, rankings, delivery, hours or other details about how they operate"
         )
     return content
 
@@ -179,9 +193,13 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         "- Write warmly and concretely for this trade; plain English, no hype.",
         "- NEVER invent facts: no founding year or years in business, no awards, reviews, ratings or testimonials, no prices,",
         "  no licences/certifications/insurance claims, no phone numbers, no guarantees, no '24/7' or 'same-day', no rankings.",
+        "- Do not describe their history, team, premises, opening hours, delivery, ordering or booking methods: nobody told you.",
         "- Describe services this trade typically offers, without promising specifics.",
+        "- The hero headline names a benefit for the customer (not 'Welcome to ...'); the tagline is different from it.",
+        "- Calls to action invite contact (e.g. 'Get in touch', 'Ask about a cake'), never 'Order now', 'Book now' or 'Visit us'.",
         "- If the location is unknown, area_served is an empty string and you do not name a town anywhere.",
-        "- FAQs: general questions customers ask this trade; answers stay general and invite them to get in touch.",
+        "- FAQs: general questions about the work itself (what it involves, how to start). NOT about delivery, opening hours,",
+        "  prices, booking, payment or location; answers stay general and invite them to get in touch.",
         "- image_prompts: 4 photographic prompts (hero first, then one per service in order). Realistic photos of the work or",
         "  the place, natural light, no people's faces in close-up, and NO text, signs, letters or logos in the image.",
         "",
@@ -193,7 +211,8 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         ' "faqs": [{"question": "", "answer": ""}, ... exactly 3],',
         ' "cta_primary": "<2-4 words>", "cta_secondary": "<2-4 words>",',
         ' "seo_title": "<max 60 characters>", "seo_description": "<max 155 characters>",',
-        ' "image_prompts": ["hero", "service 1", "service 2", "service 3"]}',
+        ' "image_prompts": ["<hero photo: 10-25 words describing the scene>", "<photo for service 1: 10-25 words>",',
+        '   "<photo for service 2: 10-25 words>", "<photo for service 3: 10-25 words>"]}',
     ]
     return "\n".join(lines)
 
@@ -242,8 +261,24 @@ def find_edge(configured: str | None) -> str | None:
     return None
 
 
-def _screenshot(edge: str, page: Path, target: Path, width: int, height: int) -> bool:
-    with tempfile.TemporaryDirectory(prefix="logos-edge-") as profile:
+def _kill_tree(process: subprocess.Popen) -> None:
+    if process.poll() is not None:
+        return
+    if sys.platform == "win32":  # Edge starts helper processes; end them all
+        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    else:
+        process.kill()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def _screenshot(edge: str, page: Path, target: Path, width: int, height: int, timeout_s: float = 60) -> bool:
+    """Seen live: headless Edge writes the screenshot but can linger afterwards. So: no pipes (they
+    keep a waiting caller hanging), watch for the file, then end Edge's whole process tree."""
+    target.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="logos-edge-", ignore_cleanup_errors=True) as profile:
         # A separate profile: otherwise Edge hands the job to a running Edge window.
         command = [
             edge, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
@@ -251,10 +286,21 @@ def _screenshot(edge: str, page: Path, target: Path, width: int, height: int) ->
             f"--screenshot={target}", page.as_uri(),
         ]
         try:
-            subprocess.run(command, capture_output=True, timeout=90, check=False)
-        except (OSError, subprocess.TimeoutExpired) as exc:
+            process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as exc:
             log.info("Preview screenshot failed: %s", exc)
             return False
+        deadline = time.monotonic() + timeout_s
+        last_size = -1
+        try:
+            while time.monotonic() < deadline and process.poll() is None:
+                size = target.stat().st_size if target.is_file() else -1
+                if size > 0 and size == last_size:
+                    break  # written and no longer growing
+                last_size = size
+                time.sleep(0.5)
+        finally:
+            _kill_tree(process)
     return target.is_file() and target.stat().st_size > 0
 
 
@@ -302,11 +348,12 @@ async def design_notes(company: Company) -> tuple[list[str], list[str]]:
         for passage in found:
             if passage["kind"] != "library" or "design" not in (passage["title"] or "").lower():
                 continue
-            if passage["where"] in sources or len(notes) >= 4:
-                continue
             text = " ".join(passage["text"].split())[:360]
+            if len(text) < 100 or text in notes or len(notes) >= 4:  # skip title slides and repeats
+                continue
             notes.append(text)
-            sources.append(passage["where"])
+            if passage["where"] not in sources:
+                sources.append(passage["where"])
     return notes, sources
 
 
@@ -377,7 +424,11 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
             if slot in photos and (folder / photos[slot]).is_file():
                 continue
             company.progress(order, f"Photos {i + 1} of {len(PHOTO_SLOTS)}")
-            prompt = content["image_prompts"][i] + ", professional photograph, natural light, high detail, no text"
+            subject = "the business" if slot == "hero" else content["services"][i - 1]["title"]
+            prompt = (
+                f"Photograph for the website of a {category} business, showing {subject}: {content['image_prompts'][i]}. "
+                "Realistic professional photograph, natural light, high detail, no text, no logos"
+            )
             try:
                 generated = await engine.generate(ImageRequest(prompt=prompt, size="banner" if slot == "hero" else "landscape", quality="standard"))
             except Exception as exc:

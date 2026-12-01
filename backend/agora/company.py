@@ -85,6 +85,7 @@ class Company:
         self._scopes: dict[str, anyio.CancelScope | None] = {d: None for d in DEPARTMENTS}
         self._wake: dict[str, asyncio.Event | None] = {d: None for d in DEPARTMENTS}
         self.running = False
+        self.resuming: set[int] = set()
         from backend.agora import departments
 
         self.handlers: dict[tuple[str, str], Handler] = departments.handlers()
@@ -110,9 +111,9 @@ class Company:
 
     async def run_forever(self, poll_s: float = 20.0) -> None:
         self.sites_root  # make sure the websites folder exists
-        recovered = self.orders.recover()
-        if recovered:
-            log.info("Resuming %d interrupted work order(s)", recovered)
+        self.resuming = set(self.orders.recover())  # interrupted work goes ahead of newer orders
+        if self.resuming:
+            log.info("Resuming %d interrupted work order(s)", len(self.resuming))
         self.running = True
         try:
             async with anyio.create_task_group() as group:
@@ -124,7 +125,9 @@ class Company:
     async def _worker(self, department: str, poll_s: float) -> None:
         while True:
             self._wake[department] = asyncio.Event()
-            order = self.orders.next_queued(department)
+            order = self.orders.next_queued(department, self.resuming)
+            if order is not None:
+                self.resuming.discard(order["id"])
             if order is not None:
                 try:
                     await self.run_order(order["id"])
@@ -143,7 +146,12 @@ class Company:
         handler = self.handlers.get((department, order["kind"]))
         if handler is None:
             return self.orders.set(order_id, "failed", error=f"{DEPARTMENT_LABELS[department]} cannot do '{order['kind']}'", finished_at=_now())
-        order = self.orders.set(order_id, "running", started_at=order["started_at"] or _now(), attempts=order["attempts"] + 1, error=None)
+        # A new attempt gets a fresh conversation: seen live, a retry shown its own earlier
+        # rejected answers repeated the same mistake. (Finished phases are kept in the result.)
+        order = self.orders.set(
+            order_id, "running", started_at=order["started_at"] or _now(), attempts=order["attempts"] + 1, error=None,
+            conversation_id=None,
+        )
         self.current[department] = order_id
         scope = anyio.CancelScope()
         self._scopes[department] = scope

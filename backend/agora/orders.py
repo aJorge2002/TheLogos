@@ -190,17 +190,21 @@ class WorkOrders:
                 conn.execute(f"UPDATE work_orders SET {columns} WHERE id = ?", (*values.values(), order_id))
         return self.get(order_id)  # type: ignore[return-value]
 
-    def next_queued(self, department: str) -> dict[str, Any] | None:
+    def next_queued(self, department: str, first: set[int] | frozenset[int] = frozenset()) -> dict[str, Any] | None:
+        """The oldest queued order that is due; orders in ``first`` (interrupted by a restart) go ahead."""
         today = date.today().isoformat()
         found = self._select(
             "w.department = ? AND w.status = 'queued' AND (w.not_before IS NULL OR w.not_before <= ?)", (department, today), 500
         )
-        return found[-1] if found else None  # the oldest
+        resumed = [o for o in found if o["id"] in first]
+        return (resumed or found)[-1] if found else None  # the oldest
 
-    def recover(self) -> int:
+    def recover(self) -> list[int]:
         """After a restart: running orders go back to the queue (their finished phases are kept)."""
         with self.store._connect() as conn:
-            return conn.execute("UPDATE work_orders SET status = 'queued' WHERE status = 'running'").rowcount
+            ids = [r[0] for r in conn.execute("SELECT id FROM work_orders WHERE status = 'running'")]
+            conn.execute("UPDATE work_orders SET status = 'queued' WHERE status = 'running'")
+        return ids
 
     def counts(self) -> dict[str, dict[str, int]]:
         today = date.today().isoformat()

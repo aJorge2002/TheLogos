@@ -11,9 +11,12 @@ Guidance for anyone (human or AI agent) working on The Logos.
   - `nous/` intelligence providers (Ollama, OpenAI-compatible), context management
   - `praxis/` tool execution: tools, file sandbox, policy, safeguards, approvals, agent loop,
     `planner.py` plans (propose → approve → resumable step runner, schedules)
-  - `agora/` business: prospects and customers (`prospects.py`), business tools and the daily briefing (`tools.py`)
+  - `agora/` business: prospects and customers (`prospects.py`), business tools and the daily briefing (`tools.py`);
+    the company — work orders, sites, drafts, agency profile (`orders.py`), department workers and handoffs
+    (`company.py`), Sales and Director (`departments.py`), Web Studio (`webstudio.py`, page themes in
+    `sitebuilder.py`), Outreach (`outreach.py`)
   - `poiesis/` making things: image engine (OpenVINO GenAI), generate_image, brand kit, compose_marketing
-  - `api/` HTTP routers (system, conversations, chat, incognito, praxis, library, brand, knowledge, plans, phone) · `security.py` cross-origin guard
+  - `api/` HTTP routers (system, conversations, chat, incognito, praxis, library, brand, knowledge, plans, business, company, phone) · `security.py` cross-origin guard
   - `incognito.py` incognito chats: a throwaway database/Library/workspace per chat, content-free audit
   - `tests/` pytest suite
 - `frontend/` — React + TypeScript + Vite + Tailwind CSS. Built to `frontend/dist`, which the backend serves.
@@ -44,6 +47,7 @@ Guidance for anyone (human or AI agent) working on The Logos.
 - Run everything with `.\test.ps1`. Backend alone: `uv run python -m pytest`.
   (Use `python -m pytest`: Windows Application Control blocks the `pytest.exe` shim on this machine.)
 - The real image engine is tested only with `LOGOS_TEST_GPU=1` (uses the GPU for about a minute).
+- Tests must not write to the real websites folder: `AppConfig(data_dir=tmp)` puts sites in `<tmp>/websites`.
 - Tests must not touch the real database or a real Ollama: use `create_app(config, registry)` with a
   temporary data directory and a fake provider (`backend/tests/conftest.py`).
 - Update `docs/PROGRESS.md` and `docs/DECISIONS.md` when milestones land or decisions change.

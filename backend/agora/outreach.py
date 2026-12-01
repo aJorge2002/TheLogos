@@ -56,6 +56,8 @@ def make_validator(name: str, limit: int):
             raise ValueError(f"the subject must be at most {MAX_SUBJECT} characters (it is {len(subject)})")
         if words(body) > limit:
             raise ValueError(f"the body must be at most {limit} words (it has {words(body)})")
+        if re.search(r"\[[^\]]{1,40}\]", subject + " " + body):  # seen live: "Hi [First Name],"
+            raise ValueError("no [placeholders]: if the contact's name is unknown, greet them generally (e.g. 'Hi there,')")
         if _PRESSURE.search(subject + " " + body):
             raise ValueError("no pressure or false urgency (urgent, limited time, last chance, guarantees …)")
         if OPT_OUT.lower()[:20] in body.lower() or "postal address" in body.lower():

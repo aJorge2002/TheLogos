@@ -405,7 +405,7 @@ nav a:hover{{color:{t.text}}}
 @media (min-width:640px){{.cards{{grid-template-columns:repeat(2,1fr)}}}}
 @media (min-width:1000px){{.cards{{grid-template-columns:repeat({'3' if t.key != 'premium' else '3'},1fr)}}}}
 .card{{background:{t.surface};border-radius:{t.radius};overflow:hidden;box-shadow:{glow};border:1px solid {t.line}}}
-.card img{{width:100%;aspect-ratio:4/3;object-fit:cover}}
+.card img{{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover}}
 .card-body{{padding:1.25rem 1.35rem 1.4rem}}
 .card p{{color:{t.muted};margin:0}}
 .card .icon{{margin:1.35rem 1.35rem 0}}

@@ -2,6 +2,48 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Agora stages C–D: the company — departments, Web Studio, Outreach (2026-12-01)
+
+- **Agora runs as a company**: Director, Sales, Web Studio and Outreach share one work-order board
+  (schema v8: `work_orders`, `sites`, `outreach_drafts`, backup first). One async worker per
+  department: departments run **side by side**, each works on one order at a time. GPU contention
+  is left to Ollama's queue and the image engine's lock.
+- **Handoffs are orders**: a finished order creates the next one (`parent_id`, `created_by=agent`)
+  with a structured payload (Web Studio → Outreach: site, preview, headline, services, what is
+  missing). Departments can send work **back** with a reason (no site → Web Studio; no contact
+  details → Sales). Auto-handoff is on by default and can be switched off per department; the same
+  work is never queued twice for one business.
+- **Resumable by phase**: finished phases live in the order's `result` (understand, brief, copy,
+  each photo, page, previews); on startup running orders are queued again and skip what is done.
+- **Model work goes through `begin_turn`** in the order's own conversation, with no tools offered
+  (narrow steps, strict JSON, one repair retry with the validation error, then a clear failure),
+  a 16k context, today's date in every prompt, and the 12 h approval timeout used by plans.
+  Department actions that are not model calls (writing a site, moving a prospect to *Site built*)
+  are written to the append-only audit log as `agora.<department>.<action>`.
+- **Web Studio needs only the name**: the trade is inferred (assumptions recorded); the design
+  brief comes from the design lectures in the Library via knowledge search; the reference
+  screenshots are encoded as three themes (editorial, premium dark, clean minimal) chosen by trade
+  — layout and rhythm only, never their text, images or logos. Contrast ≥ 4.5:1 is tested.
+- **No invented facts**: copy is rejected if it states years, awards, reviews, prices, licences,
+  phone numbers, guarantees, rankings or operating details nobody gave. Unknown contacts become
+  visible `[Add …]` placeholders and are listed as missing; JSON-LD carries only known facts.
+- **Sites are single self-contained files**: inline CSS, system fonts, local JPEGs (≤ 1600 px),
+  data-URI favicon, no scripts, no external requests (served with a CSP that forbids them).
+  Saved to `LOGOS_SITES_DIR` (default `Documents\Logos Websites`), one folder per business;
+  paths are resolved and escapes refused; rebuilds keep the old version in `versions/`.
+- **Previews with headless Edge**, its own temporary profile. Seen live: Edge writes the
+  screenshot and then lingers — so no pipes, watch for the file, then end Edge's process tree.
+- **Outreach never sends**: it drafts (≤ 60-character subject, ≤ 150 words, no pressure words,
+  the owner's style note found automatically) and adds the compliance footer itself. Approval is
+  refused while `[Add …]` placeholders remain or the opt-out line is missing; *Mark sent* (after
+  approval) moves the prospect to *Contacted*, sets the follow-up date and queues a Sales follow-up
+  for that day, which asks Outreach for a follow-up draft if they have not replied.
+- **Chat delegation**: `assign_work` (risk `create`: it only queues work, via a Director order)
+  and `company_status` (read); offered whenever the company is available.
+- **Business is a page**, not a dialog: Floor, Today, Prospects, Web Studio, Outreach, Settings;
+  polling 2.5–5 s; usable at phone width. Sites open through the app (`/api/company/sites/{id}/site/…`)
+  so they also open on the phone.
+
 ## Agora stages A–B: Today, daily briefing, prospects (2026-12-01)
 
 - **Owner's direction**: a web-design agency engine — find businesses without a website, build

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { api } from "../api/client";
 import type { BusinessToday, Prospect, ProspectStage } from "../api/types";
 import { relativeTime } from "../lib/format";
-import { Dialog } from "./Dialog";
+import { CompanySettings, DepartmentsToday, Floor, Outreach, WebStudio } from "./Company";
 import { Markdown } from "./Markdown";
 import { OPEN_PLANS_EVENT } from "./ToolCallCard";
 
@@ -18,42 +18,57 @@ export const STAGES: { key: ProspectStage; label: string }[] = [
 ];
 const STAGE_LABEL = Object.fromEntries(STAGES.map((s) => [s.key, s.label])) as Record<ProspectStage, string>;
 
-type Tab = "today" | "prospects";
+export type BusinessTab = "floor" | "today" | "prospects" | "webstudio" | "outreach" | "settings";
+const TABS: { key: BusinessTab; label: string }[] = [
+  { key: "floor", label: "Floor" },
+  { key: "today", label: "Today" },
+  { key: "prospects", label: "Prospects" },
+  { key: "webstudio", label: "Web Studio" },
+  { key: "outreach", label: "Outreach" },
+  { key: "settings", label: "Settings" },
+];
 
-/** Agora: the business — today's overview and the prospect and customer tracker. */
-export function BusinessDialog({ onClose }: { onClose: () => void }) {
-  const [tab, setTab] = useState<Tab>("today");
+/** Agora: the business as a page — the company's floor, today, prospects, the departments, settings. */
+export function BusinessPage({ onClose, initialTab = "floor" }: { onClose: () => void; initialTab?: BusinessTab }) {
+  const [tab, setTab] = useState<BusinessTab>(initialTab);
   const [selected, setSelected] = useState<number | null>(null);
   const openProspect = (id: number) => {
     setSelected(id);
     setTab("prospects");
   };
   return (
-    <Dialog title="Business" onClose={onClose} wide>
-      <div className="flex gap-1 border-b border-line px-5" role="tablist">
-        {(["today", "prospects"] as const).map((t) => (
+    <section aria-label="Business" className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-line px-3 sm:px-5" role="tablist">
+        {TABS.map((t) => (
           <button
-            key={t}
+            key={t.key}
             role="tab"
             type="button"
-            aria-selected={tab === t}
-            onClick={() => setTab(t)}
-            className={`-mb-px border-b px-3 py-2 text-sm ${tab === t ? "border-bronze text-ivory" : "border-transparent text-muted hover:text-parchment"}`}
+            aria-selected={tab === t.key}
+            onClick={() => setTab(t.key)}
+            className={`-mb-px shrink-0 border-b px-3 py-2 text-sm ${tab === t.key ? "border-bronze text-ivory" : "border-transparent text-muted hover:text-parchment"}`}
           >
-            {t === "today" ? "Today" : "Prospects"}
+            {t.label}
           </button>
         ))}
       </div>
-      <div className="max-h-[75vh] overflow-y-auto px-5 py-4">
-        {tab === "today" ? <Today onOpenProspect={openProspect} onClose={onClose} /> : <ProspectsTab selected={selected} onSelect={setSelected} />}
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5">
+        <div className={tab === "floor" ? "" : "mx-auto max-w-4xl"}>
+          {tab === "floor" && <Floor onOpenTab={setTab} />}
+          {tab === "today" && <Today onOpenProspect={openProspect} onClose={onClose} onOpenFloor={() => setTab("floor")} />}
+          {tab === "prospects" && <ProspectsTab selected={selected} onSelect={setSelected} />}
+          {tab === "webstudio" && <WebStudio />}
+          {tab === "outreach" && <Outreach />}
+          {tab === "settings" && <CompanySettings />}
+        </div>
       </div>
-    </Dialog>
+    </section>
   );
 }
 
 // --- Today -----------------------------------------------------------------------------------------
 
-function Today({ onOpenProspect, onClose }: { onOpenProspect: (id: number) => void; onClose: () => void }) {
+function Today({ onOpenProspect, onClose, onOpenFloor }: { onOpenProspect: (id: number) => void; onClose: () => void; onOpenFloor: () => void }) {
   const [today, setToday] = useState<BusinessToday | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -145,6 +160,8 @@ function Today({ onOpenProspect, onClose }: { onOpenProspect: (id: number) => vo
         </div>
       </section>
 
+      {today.company && <DepartmentsToday company={today.company} onOpenFloor={onOpenFloor} />}
+
       <ProspectList title="Follow-ups due" empty="Nothing due today." prospects={today.due} onOpen={onOpenProspect} />
       {today.replied.length > 0 && <ProspectList title="Replied — waiting on you" empty="" prospects={today.replied} onOpen={onOpenProspect} />}
 
@@ -193,7 +210,21 @@ function ProspectsTab({ selected, onSelect }: { selected: number | null; onSelec
   const [noWebsite, setNoWebsite] = useState(false);
   const [adding, setAdding] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const [chosen, setChosen] = useState<Set<number>>(new Set());
   const fileInput = useRef<HTMLInputElement>(null);
+
+  async function assign(kind: "build_site" | "draft_email", ids: number[]) {
+    try {
+      const orders = await api.assignWork(kind === "build_site" ? "web_studio" : "outreach", kind, ids);
+      setChosen(new Set());
+      setMessage({
+        text: `${kind === "build_site" ? "Web Studio" : "Outreach"} took ${orders.length} order${orders.length === 1 ? "" : "s"} — follow them on the Floor.`,
+        error: false,
+      });
+    } catch (e) {
+      setMessage({ text: errorText(e), error: true });
+    }
+  }
 
   const refresh = useCallback(async () => {
     try {
@@ -279,6 +310,21 @@ function ProspectsTab({ selected, onSelect }: { selected: number | null; onSelec
         </p>
       )}
 
+      {chosen.size > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-bronze/50 bg-bronze/5 px-3 py-1.5 text-sm" role="toolbar" aria-label="Selected prospects">
+          <span className="text-parchment">{chosen.size} selected</span>
+          <button type="button" className="btn-primary ml-auto py-0.5 text-xs" onClick={() => void assign("build_site", [...chosen])}>
+            Build sites
+          </button>
+          <button type="button" className="btn-ghost py-0.5 text-xs" onClick={() => void assign("draft_email", [...chosen])}>
+            Draft outreach
+          </button>
+          <button type="button" className="btn-ghost py-0.5 text-xs" onClick={() => setChosen(new Set())}>
+            Clear
+          </button>
+        </div>
+      )}
+
       {adding && (
         <AddProspect
           onDone={(created) => {
@@ -296,15 +342,39 @@ function ProspectsTab({ selected, onSelect }: { selected: number | null; onSelec
         <table className="w-full text-left text-sm">
           <thead className="text-xs text-muted">
             <tr className="border-b border-line">
+              <th className="w-6 py-1 font-normal">
+                <input
+                  type="checkbox"
+                  aria-label="Select all"
+                  checked={prospects.length > 0 && chosen.size === prospects.length}
+                  onChange={(e) => setChosen(e.target.checked ? new Set(prospects.map((p) => p.id)) : new Set())}
+                />
+              </th>
               <th className="py-1 font-normal">Business</th>
               <th className="py-1 font-normal">Stage</th>
               <th className="py-1 font-normal max-sm:hidden">Next</th>
               <th className="py-1 font-normal">Follow up</th>
+              <th className="py-1 font-normal">
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
             {prospects.map((p) => (
               <tr key={p.id} className="cursor-pointer border-b border-line/50 hover:bg-charcoal" onClick={() => onSelect(p.id)}>
+                <td className="py-1.5 pr-1" onClick={(e) => e.stopPropagation()}>
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${p.name}`}
+                    checked={chosen.has(p.id)}
+                    onChange={(e) => {
+                      const next = new Set(chosen);
+                      if (e.target.checked) next.add(p.id);
+                      else next.delete(p.id);
+                      setChosen(next);
+                    }}
+                  />
+                </td>
                 <td className="py-1.5 pr-2">
                   <button type="button" className="text-left text-ivory" onClick={() => onSelect(p.id)}>
                     {p.name}
@@ -317,6 +387,13 @@ function ProspectsTab({ selected, onSelect }: { selected: number | null; onSelec
                 <td className="py-1.5 pr-2 text-parchment">{STAGE_LABEL[p.stage]}</td>
                 <td className="py-1.5 pr-2 text-xs text-muted max-sm:hidden">{p.next_action}</td>
                 <td className={`py-1.5 text-xs ${p.due ? "text-amber" : "text-muted"}`}>{p.follow_up_on ?? ""}</td>
+                <td className="py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
+                  {!p.has_website && (
+                    <button type="button" className="btn-ghost py-0.5 text-xs whitespace-nowrap" onClick={() => void assign("build_site", [p.id])}>
+                      Build site
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -394,6 +471,15 @@ function ProspectDetail({ id, onBack }: { id: number; onBack: () => void }) {
   }, [id]);
 
   if (!prospect) return <p className="text-sm text-muted">{message?.text ?? "Loading…"}</p>;
+
+  async function assign(department: "web_studio" | "outreach", kind: string) {
+    try {
+      await api.assignWork(department, kind, [id]);
+      setMessage({ text: `${department === "web_studio" ? "Web Studio" : "Outreach"} has it — follow it on the Floor.`, error: false });
+    } catch (e) {
+      setMessage({ text: errorText(e), error: true });
+    }
+  }
 
   const changes = Object.fromEntries(
     Object.entries(draft).filter(([key, value]) => key !== "events" && value !== (prospect as unknown as Record<string, unknown>)[key]),
@@ -478,6 +564,15 @@ function ProspectDetail({ id, onBack }: { id: number; onBack: () => void }) {
         )}
         <button type="button" className="btn-primary py-1" disabled={Object.keys(changes).length === 0} onClick={() => void save()}>
           Save changes
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+        <span className="text-xs text-muted">Departments:</span>
+        <button type="button" className="btn-ghost py-0.5 text-xs" onClick={() => void assign("web_studio", "build_site")}>
+          Build site
+        </button>
+        <button type="button" className="btn-ghost py-0.5 text-xs" onClick={() => void assign("outreach", "draft_email")}>
+          Draft outreach
         </button>
       </div>
 

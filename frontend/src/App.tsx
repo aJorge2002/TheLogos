@@ -10,7 +10,7 @@ import { ModelSelector } from "./components/ModelSelector";
 import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
 import { Sidebar, type Health } from "./components/Sidebar";
 import { Splash, markSplashSeen, shouldShowSplash } from "./components/Splash";
-import { BusinessDialog } from "./components/BusinessDialog";
+import { BusinessPage } from "./components/Business";
 import { PlansDialog, needsAttention } from "./components/PlansDialog";
 import { OPEN_PLANS_EVENT } from "./components/ToolCallCard";
 import { useChat } from "./hooks/useChat";
@@ -208,12 +208,14 @@ export default function App() {
       streamingId={chat.streamingId}
       health={health}
       onNew={() => {
+        setBusinessOpen(false);
         chat.newConversation();
         setDrawerOpen(false);
         document.getElementById("composer")?.focus();
       }}
       incognito={incognitoId !== null}
       onIncognito={() => {
+        setBusinessOpen(false);
         void chat.startIncognito();
         setDrawerOpen(false);
         document.getElementById("composer")?.focus();
@@ -229,6 +231,7 @@ export default function App() {
       }}
       plansAttention={plansAttention}
       onOpen={(id) => {
+        setBusinessOpen(false);
         void chat.openConversation(id);
         setDrawerOpen(false);
       }}
@@ -277,6 +280,15 @@ export default function App() {
             >
               <MenuIcon size={18} />
             </button>
+            {businessOpen ? (
+              <>
+                <h2 className="min-w-0 flex-1 truncate font-serif text-base text-parchment">Business</h2>
+                <button type="button" className="btn-ghost py-1 text-sm" onClick={() => setBusinessOpen(false)}>
+                  Back to chat
+                </button>
+              </>
+            ) : (
+            <>
             <h2 className="flex min-w-0 flex-1 items-center gap-2 truncate font-serif text-base text-parchment">
               {incognitoId && (
                 <MaskIcon size={18} className="shrink-0 text-bronze" />
@@ -291,7 +303,14 @@ export default function App() {
               error={system.modelsError}
               disabled={chat.isStreaming}
             />
+            </>
+            )}
           </header>
+
+          {businessOpen ? (
+            <BusinessPage onClose={() => setBusinessOpen(false)} />
+          ) : (
+          <>
 
           {incognitoId && (
             <div
@@ -398,6 +417,8 @@ export default function App() {
             }
             attaching={attaching}
           />
+          </>
+          )}
         </main>
 
         {settingsTab && (
@@ -415,7 +436,6 @@ export default function App() {
           />
         )}
 
-        {businessOpen && <BusinessDialog onClose={() => setBusinessOpen(false)} />}
 
       {plansOpen && (
         <PlansDialog

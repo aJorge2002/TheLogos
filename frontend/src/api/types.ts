@@ -425,4 +425,110 @@ export interface BusinessToday {
   total: number;
   briefing: { plan: Plan; latest: { text: string; at: string | null } | null } | null;
   plans_attention: number;
+  company?: CompanyToday | null;
+}
+
+// --- Agora: departments ----------------------------------------------------------------------
+
+export type Department = "director" | "sales" | "web_studio" | "outreach";
+export type OrderStatus = "queued" | "running" | "waiting_owner" | "done" | "failed" | "cancelled";
+
+export interface WorkOrder {
+  id: number;
+  department: Department;
+  department_label: string;
+  kind: string;
+  kind_label: string;
+  prospect_id: number | null;
+  prospect_name: string | null;
+  input: Record<string, unknown>;
+  status: OrderStatus;
+  progress: string;
+  result: Record<string, unknown>;
+  error: string | null;
+  parent_id: number | null;
+  created_by: "owner" | "agent";
+  attempts: number;
+  not_before: string | null;
+  conversation_id: number | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface DepartmentStatus {
+  key: Department;
+  label: string;
+  counts: Record<OrderStatus, number>;
+  working_on: WorkOrder | null;
+  auto_handoff?: boolean;
+}
+
+export interface CompanyToday {
+  departments: DepartmentStatus[];
+  waiting_owner: WorkOrder[];
+  failed: WorkOrder[];
+  drafts_waiting: number;
+}
+
+export interface CompanyFloor extends CompanyToday {
+  running: boolean;
+  orders: WorkOrder[];
+  stuck: number[];
+  kinds: Record<Department, Record<string, string>>;
+  labels: Record<Department, string>;
+}
+
+export interface SiteContent {
+  hero_headline: string;
+  tagline: string;
+  services: { title: string; description: string }[];
+  notes?: string[];
+  missing?: string[];
+  category?: string;
+  previews?: { desktop: string | null; mobile: string | null; note?: string };
+}
+
+export interface Site {
+  id: number;
+  prospect_id: number;
+  prospect_name: string;
+  slug: string;
+  folder: string;
+  status: "building" | "ready" | "failed";
+  theme: string | null;
+  model: string | null;
+  content: SiteContent;
+  created_at: string;
+  updated_at: string;
+  building?: WorkOrder | null;
+}
+
+export interface OutreachDraft {
+  id: number;
+  prospect_id: number;
+  prospect_name: string;
+  prospect_email: string;
+  site_id: number | null;
+  order_id: number | null;
+  kind: "first" | "follow_up";
+  subject: string;
+  body: string;
+  status: "draft" | "approved" | "sent" | "discarded";
+  created_at: string;
+  updated_at: string;
+  sent_at: string | null;
+}
+
+export interface AgencySettings {
+  owner_name: string;
+  agency_name: string;
+  reply_email: string;
+  postal_address: string;
+  offer: string;
+  follow_up_days: number;
+  auto_handoff: Record<Department, boolean>;
+  models: Record<Department, string | null>;
+  websites_dir?: string;
+  labels?: Record<Department, string>;
 }

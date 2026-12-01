@@ -93,6 +93,8 @@ Copy `.env.example` to `.env` and uncomment what you need. All settings are opti
 | `LOGOS_OPENAI_BASE_URL` | *(unset)* | Enables an OpenAI-compatible provider (LM Studio, llama.cpp, vLLM, or a cloud API) |
 | `LOGOS_OPENAI_API_KEY` | *(unset)* | API key for that provider |
 | `LOGOS_OPENAI_LABEL` | `OpenAI-compatible` | Display name for that provider |
+| `LOGOS_SITES_DIR` | `Documents\Logos Websites` | Where Web Studio saves the websites it builds |
+| `LOGOS_EDGE_PATH` | *(found automatically)* | Microsoft Edge, used for site preview screenshots |
 
 A non-local `LOGOS_OPENAI_BASE_URL` sends the messages of conversations using that provider's
 models to that service. The interface marks such models and providers as *external*.
@@ -119,6 +121,32 @@ turns it off; `-NewPasscode` signs every device out.
 generated images. It is deleted when you leave it, close the window or stop The Logos. Tools that
 save files to your folders are off. The audit log notes only that an action happened (which tool,
 allowed or not), never what it was about.
+
+### Business: your agency's departments
+
+Open **Business** in the sidebar. The agency works as four departments that run side by side and
+hand work to each other — and stop wherever you must approve something:
+
+- **Web Studio** — type a business name, press **Build**. It works out the trade, picks a design
+  (from the design lectures and reference screenshots in your Library), writes honest copy, makes
+  four photos on the GPU and builds a one-page site with desktop and phone previews — about 3–5
+  minutes. Sites are saved in `Documents\Logos Websites\<business>\` (`index.html`, `images\`,
+  `preview.png`, `site.json`, `README.txt` on how to publish); rebuilding keeps the old version.
+  It never invents facts: unknown phone, email or address show as yellow `[Add …]` placeholders.
+- **Outreach** — then drafts a short email in your own style with your offer and the legal footer.
+  Edit it, **Approve**, **Copy** it into your mail, attach the preview, send it yourself, and
+  **Mark sent**: the business becomes *Contacted* and the follow-up is scheduled.
+  The Logos never sends email.
+- **Sales** — qualifies businesses, asks you for missing contact details, and on the follow-up
+  date has Outreach draft a follow-up if they have not replied.
+- **Director** — opens work for the others when you ask in a chat, e.g. *"Build sites for every
+  found prospect without a website"*, and reports in the daily briefing.
+
+The **Floor** shows the whole company live (what each department is doing, handoffs, failures with
+**Retry**, everything waiting for you). **Prospects** has *Build site* / *Draft outreach* per
+business and for a selection. **Settings** (in Business) holds your name, agency, postal address
+(required in commercial email), offer, follow-up delay, auto-handoff switches and a model per
+department (default `qwen3:8b`; `gpt-oss:20b` writes better copy, slower).
 
 ### Images and marketing
 

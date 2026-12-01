@@ -15,6 +15,12 @@ import type {
   Plan,
   Prospect,
   BusinessToday,
+  AgencySettings,
+  CompanyFloor,
+  Department,
+  OutreachDraft,
+  Site,
+  WorkOrder,
   Vault,
   ModelsResponse,
   Permissions,
@@ -126,6 +132,30 @@ export const api = {
     json<{ vaults: Vault[]; auto: boolean }>("/api/knowledge/settings", { method: "PUT", body: JSON.stringify(values) }),
   detectedVaults: () => json<{ name: string; path: string }[]>("/api/knowledge/vaults/detected"),
   businessToday: () => json<BusinessToday>("/api/business/today"),
+  companyFloor: () => json<CompanyFloor>("/api/company"),
+  buildSite: (name: string) => json<WorkOrder>("/api/company/build", { method: "POST", body: JSON.stringify({ name }) }),
+  assignWork: (department: Department, kind: string, prospectIds: number[]) =>
+    json<WorkOrder[]>("/api/company/orders", { method: "POST", body: JSON.stringify({ department, kind, prospect_ids: prospectIds }) }),
+  workOrders: (filters: { department?: Department; prospect_id?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (filters.department) params.set("department", filters.department);
+    if (filters.prospect_id) params.set("prospect_id", String(filters.prospect_id));
+    return json<WorkOrder[]>(`/api/company/orders?${params.toString()}`);
+  },
+  orderAction: (id: number, action: "retry" | "cancel" | "resolve") => json<WorkOrder>(`/api/company/orders/${id}/${action}`, { method: "POST" }),
+  sites: () => json<Site[]>("/api/company/sites"),
+  rebuildSite: (id: number) => json<WorkOrder>(`/api/company/sites/${id}/rebuild`, { method: "POST" }),
+  openSiteFolder: async (id: number) => {
+    await send(`/api/company/sites/${id}/open-folder`, { method: "POST" });
+  },
+  siteUrl: (id: number, path = "index.html") => `/api/company/sites/${id}/site/${path}`,
+  drafts: (status?: OutreachDraft["status"]) => json<OutreachDraft[]>(`/api/company/drafts${status ? `?status=${status}` : ""}`),
+  editDraft: (id: number, changes: { subject?: string; body?: string }) =>
+    json<OutreachDraft>(`/api/company/drafts/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
+  draftAction: (id: number, action: "approve" | "sent" | "discard") => json<OutreachDraft>(`/api/company/drafts/${id}/${action}`, { method: "POST" }),
+  companySettings: () => json<AgencySettings>("/api/company/settings"),
+  saveCompanySettings: (values: Partial<AgencySettings>) =>
+    json<AgencySettings>("/api/company/settings", { method: "PUT", body: JSON.stringify(values) }),
   setUpBriefing: () => json<Plan>("/api/business/briefing", { method: "POST" }),
   prospects: (filters: { q?: string; stage?: string; due?: boolean; without_website?: boolean } = {}) => {
     const params = new URLSearchParams();

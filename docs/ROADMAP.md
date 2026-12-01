@@ -31,8 +31,8 @@ Obsidian vault path and write access, web access. (Code execution: decided — A
 |---|---|---|
 | A | Business window, Today, daily briefing (a scheduled plan) | ✅ Done |
 | B | Prospects and customers: pipeline, follow-ups, activity log, CSV import, agent tools | ✅ Done |
-| C | Site builder: a one-page site per prospect (copy + Z-Image images), preview, export | Next |
-| D | Outreach drafts: personalised email + site screenshot, compliance footer, approved | Planned |
+| C | Departments + Web Studio: work orders, handoffs; business name → one-page site (copy, 4 Z-Image photos, previews) | ✅ Done |
+| D | Outreach: personalised drafts in the owner's style, compliance footer, approve / mark sent, follow-ups via Sales | ✅ Done |
 | E | Money: quotes, invoices (PDF), expenses, monthly report | Planned |
 | F | Marketing calendar: scheduled posts with branded images | Planned |
 | G | Connections, each approved: OpenStreetMap (businesses without sites), email, publishing | Planned |

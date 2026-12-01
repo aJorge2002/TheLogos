@@ -18,7 +18,7 @@ vi.mock("../api/client", async (original) => {
   return { ...actual, api: { ...actual.api, ...mocks } };
 });
 
-import { BusinessDialog } from "./BusinessDialog";
+import { BusinessPage } from "./Business";
 import { OPEN_PLANS_EVENT } from "./ToolCallCard";
 
 const crumb: Prospect = {
@@ -71,7 +71,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const open = () => render(<BusinessDialog onClose={() => undefined} />);
+const open = () => render(<BusinessPage initialTab="today" onClose={() => undefined} />);
 
 describe("Business — Today", () => {
   it("offers to set up the daily briefing and opens Plans to review it", async () => {
