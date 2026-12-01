@@ -22,6 +22,8 @@ const DECODE_TICK_MS = 45;
 export function shouldShowSplash(): boolean {
   try {
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return false;
+    // Opened by the desktop launcher after its own opening sequence (assets/splash.ps1).
+    if (new URLSearchParams(window.location.search).get("intro") === "0") return false;
     return sessionStorage.getItem(SPLASH_KEY) !== "1";
   } catch {
     return false;

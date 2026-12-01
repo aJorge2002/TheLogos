@@ -37,9 +37,11 @@ Create a **The Logos** icon on the Desktop and in the Start menu (once):
 powershell -ExecutionPolicy Bypass -File .\install-shortcuts.ps1
 ```
 
-The icon starts the server in a minimized window titled *The Logos server* and opens The
-Logos in its own app window (Microsoft Edge app mode: no tabs or address bar). If it is
-already running, the icon just opens the window again. To stop The Logos, close the
+The icon plays the opening sequence directly on your desktop (a frameless splash, drawn
+natively by `assets\splash.ps1`) while the server starts in a minimized window titled
+*The Logos server*; as the splash fades, The Logos opens in its own app window (Microsoft
+Edge app mode: no tabs or address bar). Click the splash or press any key to dismiss it.
+If The Logos is already running, the icon plays the splash and opens the window again. To stop The Logos, close the
 *The Logos server* window; closing the app window alone leaves the server running.
 
 To pin it to the taskbar: right-click the desktop icon → **Show more options** → **Pin to taskbar**.
@@ -56,7 +58,8 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 
 The script installs dependencies on first run, rebuilds the interface when its sources
 change, checks Ollama, starts the server at <http://127.0.0.1:8000> and opens your browser.
-Close the window (or press Ctrl+C) to stop. Options: `-NoBrowser`, `-Rebuild`, `-AppWindow`.
+Close the window (or press Ctrl+C) to stop. Options: `-NoBrowser`, `-Rebuild`, `-AppWindow`,
+`-Splash` (desktop opening sequence).
 
 Your conversations are stored in `data\logos.db` and survive restarts.
 

@@ -13,6 +13,10 @@
     Open The Logos in its own app window (Microsoft Edge app mode: no tabs or address
     bar, its own taskbar button). Falls back to the default browser if Edge is missing.
 
+.PARAMETER Splash
+    Show the desktop opening sequence (assets\splash.ps1) while the server starts. The app
+    window opens as it fades, and the in-app opening animation is then skipped.
+
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\start.ps1
 #>
@@ -20,7 +24,8 @@
 param(
     [switch]$NoBrowser,
     [switch]$Rebuild,
-    [switch]$AppWindow
+    [switch]$AppWindow,
+    [switch]$Splash
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,6 +37,9 @@ function Write-Ok([string]$Message) { Write-Host "  + $Message" -ForegroundColor
 function Write-Warn([string]$Message) { Write-Host "  ! $Message" -ForegroundColor Yellow }
 function Stop-WithError([string]$Message) {
     Write-Host "  x $Message" -ForegroundColor Red
+    if ($script:SplashProcess -and -not $script:SplashProcess.HasExited) {
+        Stop-Process -Id $script:SplashProcess.Id -Force -ErrorAction SilentlyContinue
+    }
     if ($AppWindow) {
         # Launched from the desktop icon with this window minimized: make the error visible.
         $null = (New-Object -ComObject WScript.Shell).Popup($Message, 0, 'The Logos could not start', 16)
@@ -67,20 +75,44 @@ $AppUrl = "http://${HostName}:${Port}"
 
 function Open-Logos {
     if ($NoBrowser) { return }
+    $url = $AppUrl
+    if ($script:SplashProcess) {
+        # Let the desktop opening sequence finish (it waits for the server), then open the app
+        # without replaying the in-app animation.
+        if (-not $script:SplashProcess.HasExited) { $null = $script:SplashProcess.WaitForExit(20000) }
+        $url = "$AppUrl/?intro=0"
+    }
     if ($AppWindow) {
         $edge = @(
             "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
             "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
         ) | Where-Object { Test-Path $_ } | Select-Object -First 1
         if ($edge) {
-            Start-Process -FilePath $edge -ArgumentList "--app=$AppUrl"
+            Start-Process -FilePath $edge -ArgumentList "--app=$url"
             return
         }
     }
-    Start-Process $AppUrl
+    Start-Process $url
 }
 
 $Host.UI.RawUI.WindowTitle = 'The Logos server'
+
+# Desktop opening sequence: started first so it appears the moment the icon is clicked.
+# It runs in its own process; if it cannot start, The Logos simply starts without it.
+$script:SplashProcess = $null
+if ($Splash -and -not $NoBrowser) {
+    $splashScript = Join-Path $Root 'assets\splash.ps1'
+    if (Test-Path $splashScript) {
+        try {
+            $script:SplashProcess = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -ArgumentList @(
+                '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-WindowStyle', 'Hidden',
+                '-File', "`"$splashScript`"", '-HealthUrl', "$AppUrl/api/health"
+            )
+        } catch {
+            $script:SplashProcess = $null
+        }
+    }
+}
 
 Write-Host ""
 Write-Host "  THE LOGOS" -ForegroundColor White

@@ -4,3 +4,6 @@
 *.bat text eol=crlf
 *.png binary
 *.ico binary
+
+# assets/splash.ps1 keeps its UTF-8 BOM (Windows PowerShell 5.1 needs it for Greek letters); git stores it as-is.
+assets/splash.ps1 text eol=crlf

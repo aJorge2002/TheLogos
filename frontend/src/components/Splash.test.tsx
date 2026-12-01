@@ -74,6 +74,15 @@ describe("shouldShowSplash", () => {
     expect(shouldShowSplash()).toBe(false);
   });
 
+  it("is skipped when the desktop opening sequence already played", () => {
+    window.history.replaceState(null, "", "/?intro=0");
+    try {
+      expect(shouldShowSplash()).toBe(false);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("respects reduced motion", () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce") }));
     expect(shouldShowSplash()).toBe(false);

@@ -15,6 +15,18 @@ Each entry: decision — reason. Newest first within each group.
 - **JS timers start on the first animation frame** — found in browser testing: CSS animations
   begin only when the page paints, so a late first paint let the JS letter-decode finish before
   the drawing started. Sharing the first frame as the clock keeps them in step.
+- **Desktop splash (`assets/splash.ps1`)** — on request, the sequence also plays directly on the
+  desktop when launched from the icon, like a classic application splash. Native WPF via
+  Windows PowerShell (no WebView2 or other dependency); a frameless, transparent, topmost
+  window with an obsidian card. Same geometry and timeline as the web version, animations
+  started on `ContentRendered` for the same synchronisation reason.
+- **The splash is never on the critical path** — separate hidden process; failures are logged
+  to `%TEMP%\logos-splash.log` and ignored; readiness is polled with a non-blocking
+  `HttpClient` so the animation never stalls; it holds on "Awakening…" until the server
+  answers (90 s cap). The launcher waits for it (20 s cap) and opens the app with `?intro=0`
+  so the in-app sequence does not replay. Skipped when Windows animations are off.
+- **The script is saved as UTF-8 with BOM** — Windows PowerShell 5.1 reads BOM-less scripts as
+  ANSI, which would corrupt the Greek letters.
 
 ## V2 stage 1 — tool-calling plumbing (2026-11-30)
 
