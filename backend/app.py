@@ -16,6 +16,7 @@ from backend.api import brand, chat, conversations, incognito, library, praxis, 
 from backend.config import AppConfig
 from backend.errors import install_error_handlers
 from backend.incognito import IncognitoSessions
+from backend.phone import PhoneGate, lan_addresses
 from backend.mnemosyne import Mnemosyne
 from backend.mnemosyne.library import Library
 from backend.poiesis import ImageEngine
@@ -66,10 +67,16 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.state.incognito = IncognitoSessions(config.data_dir / "incognito", store)  # chats that keep nothing
     app.state.images = ImageEngine(config.data_dir / "models", config.image_model, config.image_device)
 
+    hosts = config.allowed_hosts
+    if config.phone_access:
+        # Other devices on the home network reach this computer by its own private address(es),
+        # and must enter the passcode (this computer itself never has to).
+        hosts = hosts + tuple(a for a in lan_addresses() if a not in hosts)
+        app.add_middleware(PhoneGate, passcode=config.phone_passcode)
     # Refuse state-changing requests made by other websites (CSRF protection).
-    app.add_middleware(OriginGuard, hosts=config.allowed_hosts, ports=(config.port, DEV_SERVER_PORT))
-    # Reject requests whose Host header is not local (DNS-rebinding protection).
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(config.allowed_hosts))
+    app.add_middleware(OriginGuard, hosts=hosts, ports=(config.port, DEV_SERVER_PORT))
+    # Reject requests whose Host header is not this computer (DNS-rebinding protection).
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(hosts))
     install_error_handlers(app)
 
     app.include_router(system.router)

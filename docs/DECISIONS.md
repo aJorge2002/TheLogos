@@ -2,6 +2,22 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Phone access on the home Wi-Fi (2026-11-30)
+
+- **Owner's request**: use The Logos from a phone on the same Wi-Fi. Off by default.
+- **On means**: listen on all interfaces; accept as host names only this PC's own private IPv4
+  addresses; every request that does not come from this PC needs the passcode (`backend/phone.py`),
+  asked on a tiny server-rendered page (no frontend change) and remembered 30 days by an
+  HttpOnly, SameSite=Strict cookie holding an HMAC of the passcode (a new passcode signs all out).
+- **Lockout**: 5 wrong passcodes per device per 15 minutes, 20 overall per hour.
+- **Firewall rule for private networks only**, created by `phone-access.ps1` with administrator
+  approval; the script offers (with confirmation) to mark a network Private, since Windows treats
+  new Wi-Fi as Public. The passcode lives in the git-ignored `.env`.
+- The CSRF origin guard and Host check stay on for phones too. The launcher restarts the server
+  when `.env` changes.
+- **Limit**: plain HTTP. Wi-Fi encryption keeps outsiders out; devices on the same network could
+  read the traffic. Away from home would need a private network such as Tailscale (not built).
+
 ## Incognito chats (2026-11-30)
 
 - **Owner's request**: "an option for incognito that does not save any artifacts". Owner's choices:

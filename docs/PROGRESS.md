@@ -3,6 +3,8 @@
 ## Current status: Images and marketing complete (2026-12-01)
 
 **Verified accomplishments**
+- Phone access (2026-11-30): verified over the Wi-Fi address with a test server — no passcode:
+  login page / 401; passcode: the app; this PC: no passcode.
 - Incognito chats (2026-11-30): live in the browser — a chat with `qwen3:8b` lived only in its
   throwaway folder (real history, Library and database untouched) and was deleted on leaving it.
 - Removing objects (2026-11-30): "remove the bridge" with `logos-engineer` on a night-lake photo →
@@ -21,7 +23,7 @@
   subline and button; both steps allowed automatically and audited. A reference image attached in
   chat was used via its library id by a model without vision (variation in 24 s).
 - Live migrations v3 → v4 with backup.
-- Automated tests: **backend 373 passed** (+1 GPU test passing on demand), **frontend 52 passed**.
+- Automated tests: **backend 383 passed** (+1 GPU test passing on demand), **frontend 52 passed**.
 
 **Known limitations**: one image model (Juggernaut-XL); no dedicated inpainting model (edits are
 masked image-to-image); image creation pauses chat models on the shared GPU; local quality is below

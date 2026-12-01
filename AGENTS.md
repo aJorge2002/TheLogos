@@ -24,7 +24,8 @@ Guidance for anyone (human or AI agent) working on The Logos.
 - External services are reached only through providers in `backend/nous`, configured by
   environment variables (`.env`). No provider other than local Ollama is enabled by default.
   Never send application data to an external service without explicit configuration.
-- The server binds to `127.0.0.1:8000` and rejects non-local `Host` headers.
+- The server binds to `127.0.0.1:8000` and rejects non-local `Host` headers. The only exception is opt-in
+  phone access (`backend/phone.py`): this PC's private addresses, and a passcode for every other device.
 - Secrets live only in the environment / git-ignored `.env`; never in code, SQLite, or API responses.
 - Typed API schemas use Pydantic models (`backend/schemas.py`); frontend mirrors them in `frontend/src/api/types.ts`.
 - Errors are JSON with `detail` and `status` fields (plus `code` for provider errors).

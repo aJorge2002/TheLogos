@@ -100,6 +100,16 @@ models to that service. The interface marks such models and providers as *extern
 Preferences (default model, system prompt, context sizes, temperature) are edited in the
 app under **Settings** and stored in SQLite.
 
+### On your phone (same Wi-Fi)
+
+Run `.\phone-access.ps1` once: it creates a passcode, allows The Logos through the Windows
+Firewall on **private (home) networks only** (asks for administrator approval), and shows the
+address to open on your phone, e.g. `http://192.168.1.24:8000`. Click The Logos icon to restart
+it. The phone asks for the passcode once and remembers it for 30 days; this PC never needs it.
+Five wrong passcodes lock a device out for 15 minutes. The PC must be on and The Logos running.
+Use it only on a home Wi-Fi you trust (the connection is plain HTTP). `.\phone-access.ps1 -Off`
+turns it off; `-NewPasscode` signs every device out.
+
 ### Incognito chats
 
 **Incognito chat** (under *New conversation*) keeps nothing: no history, no attachments, no

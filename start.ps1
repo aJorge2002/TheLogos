@@ -123,7 +123,7 @@ function Get-CodeChangedAt {
     # Newest modification time (Unix seconds) of anything the running server depends on.
     $files = @(Get-ChildItem -Path (Join-Path $Root 'backend') -Recurse -File -Include *.py -ErrorAction SilentlyContinue)
     $files += @(Get-ChildItem -Path (Join-Path $Root 'frontend\src') -Recurse -File -ErrorAction SilentlyContinue)
-    $files += @('pyproject.toml', 'uv.lock', 'frontend\index.html') |
+    $files += @('pyproject.toml', 'uv.lock', 'frontend\index.html', '.env') |
         ForEach-Object { Get-Item (Join-Path $Root $_) -ErrorAction SilentlyContinue }
     $newest = ($files | Where-Object { $_ } | Measure-Object -Property LastWriteTimeUtc -Maximum).Maximum
     if (-not $newest) { return 0 }
@@ -235,6 +235,11 @@ if (-not $ready) {
 }
 
 Write-Ok "The Logos is running at $AppUrl"
+if ((Get-EnvValue 'LOGOS_PHONE_ACCESS' '0') -match '^(1|true|yes|on)$') {
+    $lan = @(Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } |
+        ForEach-Object { $_.IPv4Address.IPAddress })
+    foreach ($address in $lan) { Write-Ok "On your phone (same Wi-Fi): http://${address}:$Port  (passcode in .env)" }
+}
 Write-Host ""
 Write-Host "  Close this window or press Ctrl+C to stop." -ForegroundColor DarkGray
 Write-Host ""

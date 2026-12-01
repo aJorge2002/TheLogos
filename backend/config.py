@@ -29,6 +29,13 @@ class AppConfig:
     frontend_dist: Path | None = PROJECT_ROOT / "frontend" / "dist"
     image_model: str = "juggernaut-xl-v9-int8-ov"  # folder in data/models
     image_device: str = "GPU"
+    # Phone access (off by default): listen on the home network, behind a passcode. backend/phone.py
+    phone_access: bool = False
+    phone_passcode: str | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.phone_access and len((self.phone_passcode or "").strip()) < 6:
+            raise ValueError("Phone access needs a passcode of at least 6 characters in LOGOS_PHONE_PASSCODE (run phone-access.ps1)")
 
     @property
     def db_path(self) -> Path:
@@ -61,6 +68,9 @@ class AppConfig:
             kwargs["image_model"] = image_model
         if image_device := get("LOGOS_IMAGE_DEVICE"):
             kwargs["image_device"] = image_device
+        if (get("LOGOS_PHONE_ACCESS") or "").lower() in ("1", "true", "yes", "on"):
+            kwargs["phone_access"] = True
+            kwargs["phone_passcode"] = get("LOGOS_PHONE_PASSCODE")
         if hosts := get("LOGOS_ALLOWED_HOSTS"):
             kwargs["allowed_hosts"] = tuple(h.strip() for h in hosts.split(",") if h.strip())
         return cls(**kwargs)
