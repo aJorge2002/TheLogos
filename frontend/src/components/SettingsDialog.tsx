@@ -342,7 +342,8 @@ function SystemPanel({ status, backendDown, models, modelsError, activeModel, on
                   : "No image model installed"}
               </span>
             </Row>
-            <Row label="Model">{status.images.model}</Row>
+            <Row label="Creates images">{status.images.model}</Row>
+            <Row label="Edits regions">{status.images.edit_model}</Row>
             <Row label="Device">{status.images.device}</Row>
             {status.images.last && (
               <Row label="Last image">

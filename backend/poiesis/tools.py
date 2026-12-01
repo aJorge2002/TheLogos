@@ -131,7 +131,7 @@ def image_tools() -> list[Tool]:
         Tool(
             name="generate_image",
             description=(
-                "Create an image on this computer from a description (about 20–60 seconds). Describe the "
+                "Create a photorealistic image on this computer from a description (about 40 seconds; quality high ≈ 1.5 minutes, more detail). Describe the "
                 "subject, setting, lighting, style and camera, as for a photographer. Optionally start from "
                 "a library image (reference_image + strength), or repaint only part of it (edit_area). "
                 "To remove something from a picture: reference_image = its library id, edit_area = a box "

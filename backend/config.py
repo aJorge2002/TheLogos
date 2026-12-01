@@ -27,7 +27,8 @@ class AppConfig:
     openai_label: str = "OpenAI-compatible"
     allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost")
     frontend_dist: Path | None = PROJECT_ROOT / "frontend" / "dist"
-    image_model: str = "juggernaut-xl-v9-int8-ov"  # folder in data/models
+    image_model: str = "z-image-turbo-int8-ov"  # folder in data/models: creates images
+    image_edit_model: str = "juggernaut-xl-v9-int8-ov"  # edits regions (inpainting)
     image_device: str = "GPU"
     # Phone access (off by default): listen on the home network, behind a passcode. backend/phone.py
     phone_access: bool = False
@@ -66,6 +67,8 @@ class AppConfig:
             kwargs["openai_label"] = get("LOGOS_OPENAI_LABEL") or cls.openai_label
         if image_model := get("LOGOS_IMAGE_MODEL"):
             kwargs["image_model"] = image_model
+        if image_edit_model := get("LOGOS_IMAGE_EDIT_MODEL"):
+            kwargs["image_edit_model"] = image_edit_model
         if image_device := get("LOGOS_IMAGE_DEVICE"):
             kwargs["image_device"] = image_device
         if (get("LOGOS_PHONE_ACCESS") or "").lower() in ("1", "true", "yes", "on"):

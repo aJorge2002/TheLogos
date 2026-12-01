@@ -3,6 +3,7 @@
 import io
 import json
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -64,6 +65,117 @@ def test_engine_reports_missing_model(tmp_path):
     engine = ImageEngine(tmp_path)
     assert engine.installed is False
     assert engine.status()["installed"] is False
+
+
+# --- two models: one to create, one to edit regions ----------------------------------------------
+
+
+class FakeGenAI:
+    """Stands in for openvino_genai: records which pipeline of which model handles each request."""
+
+    def __init__(self):
+        self.calls = []
+        self.loaded = []
+        fake = self
+
+        class Pipe:
+            def __init__(self, source, device=None, **kwargs):
+                self.model = source if isinstance(source, str) else source.model
+                self.kind = type(self).__name__
+                fake.loaded.append((self.kind, Path(self.model).name))
+
+            def generate(self, prompt, *args, **kwargs):
+                width = kwargs.get("width") or (args[0].shape[2] if args else 64)
+                height = kwargs.get("height") or (args[0].shape[1] if args else 64)
+                fake.calls.append({"model": Path(self.model).name, "pipeline": self.kind, "args": args, **kwargs})
+                smooth = np.tile(np.linspace(0, 255, width, dtype=np.uint8), (height, 1))[..., None].repeat(3, axis=2)
+                return type("Out", (), {"data": [smooth]})()
+
+        self.Text2ImagePipeline = type("Text2ImagePipeline", (Pipe,), {})
+        self.Image2ImagePipeline = type("Image2ImagePipeline", (Pipe,), {})
+        self.InpaintingPipeline = type("InpaintingPipeline", (Pipe,), {})
+
+
+def _model(root, name, pipeline_class):
+    folder = root / name
+    folder.mkdir(parents=True)
+    (folder / "model_index.json").write_text(json.dumps({"_class_name": pipeline_class}), encoding="utf-8")
+    return folder
+
+
+@pytest.fixture
+def two_models(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    fake = FakeGenAI()
+    module = types.ModuleType("openvino_genai")
+    module.Text2ImagePipeline, module.Image2ImagePipeline, module.InpaintingPipeline = (
+        fake.Text2ImagePipeline, fake.Image2ImagePipeline, fake.InpaintingPipeline)
+    monkeypatch.setitem(sys.modules, "openvino_genai", module)
+    monkeypatch.setattr("backend.poiesis.engine._tensor", lambda image: np.asarray(image)[None])
+    _model(tmp_path, "z-image-turbo-int8-ov", "ZImagePipeline")
+    _model(tmp_path, "juggernaut-xl-v9-int8-ov", "StableDiffusionXLPipeline")
+    reference = tmp_path / "ref.png"
+    Image.new("RGB", (300, 200), (90, 120, 160)).save(reference)
+    engine = ImageEngine(tmp_path, "z-image-turbo-int8-ov", edit_model="juggernaut-xl-v9-int8-ov", idle_unload_s=0)
+    return engine, fake, reference
+
+
+@pytest.mark.anyio
+async def test_new_images_and_variations_use_the_creation_model(two_models):
+    engine, fake, reference = two_models
+    created = await engine.generate(ImageRequest("a lighthouse"))
+    varied = await engine.generate(ImageRequest("at night", reference=reference, strength=0.5, size="landscape"))
+    first, second = fake.calls
+    # One pipeline does both: image-to-image from pure noise (strength 1) is text-to-image.
+    assert (first["model"], first["pipeline"], first["strength"]) == ("z-image-turbo-int8-ov", "Image2ImagePipeline", 1.0)
+    assert (second["pipeline"], second["strength"]) == ("Image2ImagePipeline", 0.5)
+    assert first["num_inference_steps"] == 9 and first["guidance_scale"] == 0.0
+    assert "negative_prompt" not in first  # this model ignores negative prompts
+    assert created.meta["model"] == varied.meta["model"] == "z-image-turbo-int8-ov"
+    assert fake.loaded == [("Image2ImagePipeline", "z-image-turbo-int8-ov")]  # loaded once
+
+
+@pytest.mark.anyio
+async def test_region_edits_use_the_edit_model_and_only_one_model_is_kept_loaded(two_models):
+    engine, fake, reference = two_models
+    await engine.generate(ImageRequest("a lighthouse"))
+    edited = await engine.generate(ImageRequest("calm water", reference=reference, edit_area=(0.2, 0.2, 0.8, 0.9), negative_prompt="dock"))
+    call = fake.calls[-1]
+    assert (call["model"], call["pipeline"]) == ("juggernaut-xl-v9-int8-ov", "InpaintingPipeline")
+    assert call["negative_prompt"] == "dock" and call["num_inference_steps"] == 25
+    assert edited.meta["model"] == "juggernaut-xl-v9-int8-ov" and edited.meta["mode"] == "edit"
+    assert engine.status()["loaded"] == "juggernaut-xl-v9-int8-ov"  # the creation model was let go
+
+
+@pytest.mark.anyio
+async def test_high_quality_means_more_detail_from_the_creation_model(two_models):
+    engine, fake, _ = two_models
+    result = await engine.generate(ImageRequest("a lighthouse", quality="high", size="portrait"))
+    width, height = result.image.size
+    assert width * height > 1.4 * 832 * 1216 and width % 64 == 0 and height % 64 == 0
+    draft = await engine.generate(ImageRequest("a lighthouse", quality="draft"))
+    assert draft.image.size == (1024, 1024) and fake.calls[-1]["num_inference_steps"] < 9
+
+
+@pytest.mark.anyio
+async def test_without_the_creation_model_the_edit_model_does_everything(tmp_path, two_models):
+    engine, fake, _ = two_models
+    import shutil
+
+    shutil.rmtree(tmp_path / "z-image-turbo-int8-ov")
+    assert engine.installed
+    result = await engine.generate(ImageRequest("a lighthouse"))
+    assert (fake.calls[-1]["model"], fake.calls[-1]["pipeline"]) == ("juggernaut-xl-v9-int8-ov", "Text2ImagePipeline")
+    assert result.meta["model"] == "juggernaut-xl-v9-int8-ov"
+
+
+def test_status_names_both_models(two_models):
+    engine, _, _ = two_models
+    status = engine.status()
+    assert status["model"] == "z-image-turbo-int8-ov" and status["edit_model"] == "juggernaut-xl-v9-int8-ov"
+    assert status["installed"] is True and status["loaded"] is None
 
 
 # --- policy ------------------------------------------------------------------------------------
@@ -245,6 +357,7 @@ async def test_real_engine_text_reference_and_edit():
         pytest.skip("image model not installed")
     first = await engine.generate(ImageRequest("a red apple on a wooden table, studio light", quality="draft", seed=3))
     assert first.image.size == (1024, 1024)
+    assert first.meta["model"] == engine.model_name  # Z-Image Turbo creates
     assert noise_score(np.asarray(first.image)) < 15
     reference = Path("data/workspace/test-reference.png")
     first.image.save(reference)
@@ -254,6 +367,7 @@ async def test_real_engine_text_reference_and_edit():
         ImageRequest("a small blue flower", reference=reference, edit_area=(0.0, 0.0, 0.4, 0.4), quality="draft", seed=3)
     )
     assert edited.meta["mode"] == "edit"
+    assert edited.meta["model"] == engine.edit_model  # Juggernaut edits regions
     assert noise_score(np.asarray(edited.image)) < 15
     # Only the edit area changes: the rest of the picture is the original, pixel for pixel.
     before, after = np.asarray(first.image).astype(float), np.asarray(edited.image).astype(float)

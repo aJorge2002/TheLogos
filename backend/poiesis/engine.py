@@ -1,10 +1,20 @@
 """The image engine: local image generation with OpenVINO GenAI on this computer's GPU.
 
-One model is loaded at a time, shared by three pipelines (text-to-image, image-to-image and
-inpainting), and unloaded after a period of idleness so chat models get the memory back.
-The pipelines are built *from the inpainting pipeline*: building inpainting from a shared
-image-to-image pipeline crashes OpenVINO GenAI 2026.5 natively (access violation), found by testing.
-Generations run one at a time in a worker thread and can be stopped between steps.
+Two models, chosen by measuring on the owner's laptop (Core Ultra 7 258V, Arc 140V, 32 GB):
+
+- **Creating** (new images, variations of a reference): Z-Image Turbo, 8-bit - the most
+  photorealistic model that runs here, ~39 s per 1024 px image. OpenVINO GenAI cannot inpaint
+  with it, and cannot build its text-to-image pipeline from a shared one, so a single
+  image-to-image pipeline does both jobs: image-to-image from pure noise (strength 1) is
+  text-to-image, verified pixel for pixel.
+- **Editing a region** (remove/replace part of a picture): Juggernaut-XL (SDXL), whose
+  pipelines are built *from its inpainting pipeline*: building inpainting from a shared
+  image-to-image pipeline crashes OpenVINO GenAI 2026.5 natively (access violation).
+
+Only one model is held in memory at a time (switching lets the other go), unloaded after a
+period of idleness so chat models get the memory back. Without the creation model, the edit
+model does everything. Generations run one at a time in a worker thread and can be stopped
+between steps.
 
 Two problems found by measuring on the owner's hardware are handled here:
 
@@ -16,6 +26,7 @@ Two problems found by measuring on the owner's hardware are handled here:
 
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import secrets
@@ -30,7 +41,8 @@ import numpy as np
 
 log = logging.getLogger("logos.images")
 
-DEFAULT_MODEL = "juggernaut-xl-v9-int8-ov"
+DEFAULT_MODEL = "z-image-turbo-int8-ov"  # creates images and variations
+DEFAULT_EDIT_MODEL = "juggernaut-xl-v9-int8-ov"  # edits regions (inpainting)
 NOISE_THRESHOLD = 15.0  # mean neighbouring-pixel difference: photos ≈ 1, failed runs ≈ 17
 
 SIZES: dict[str, tuple[int, int]] = {
@@ -40,7 +52,39 @@ SIZES: dict[str, tuple[int, int]] = {
     "story": (768, 1344),
     "banner": (1344, 768),
 }
-QUALITY_STEPS = {"draft": 15, "standard": 25, "high": 35}
+QUALITY_STEPS = {"draft": 15, "standard": 25, "high": 35}  # SDXL; other models: see FAMILIES
+
+
+@dataclass(frozen=True)
+class Family:
+    """How to drive one kind of model, measured on this laptop."""
+
+    name: str
+    steps: dict[str, int]
+    guidance: float
+    negative_prompt: bool  # distilled models without guidance ignore negative prompts
+    inpainting: bool  # OpenVINO GenAI can edit regions with it
+    high_scale: float = 1.0  # "high" quality: this many times the width and height (more detail)
+
+
+SDXL = Family("sdxl", QUALITY_STEPS, 6.0, True, True)
+FAMILIES = {
+    # 9 steps is the model's design point; "high" renders ~1.56x the pixels.
+    "ZImagePipeline": Family("z-image", {"draft": 6, "standard": 9, "high": 9}, 0.0, False, False, 1.25),
+    "Flux2KleinPipeline": Family("flux2-klein", {"draft": 4, "standard": 4, "high": 4}, 1.0, False, False, 1.25),
+}
+
+
+def family_of(model_dir: Path) -> Family:
+    try:
+        name = json.loads((model_dir / "model_index.json").read_text(encoding="utf-8")).get("_class_name", "")
+    except (OSError, ValueError):
+        name = ""
+    return FAMILIES.get(name, SDXL)
+
+
+def _scaled(width: int, height: int, scale: float) -> tuple[int, int]:
+    return max(64, round(width * scale / 64) * 64), max(64, round(height * scale / 64) * 64)
 DEFAULT_NEGATIVE = (
     "blurry, low quality, distorted, deformed, extra fingers, bad anatomy, watermark, text, letters, logo, signature"
 )
@@ -123,12 +167,14 @@ class ImageEngine:
         model_name: str = DEFAULT_MODEL,
         device: str = "GPU",
         idle_unload_s: float = 600.0,
+        edit_model: str = DEFAULT_EDIT_MODEL,
     ) -> None:
         self.models_dir = Path(models_dir)
         self.model_name = model_name
+        self.edit_model = edit_model
         self.device = device
         self.idle_unload_s = idle_unload_s
-        self._pipes: dict[str, Any] | None = None
+        self._loaded: tuple[str, dict[str, Any]] | None = None  # (model name, its pipelines)
         self._thread_lock = threading.Lock()  # one generation at a time, even after a Stop
         self._lock = anyio.Lock()
         self._unload_timer: threading.Timer | None = None
@@ -139,16 +185,32 @@ class ImageEngine:
     def model_dir(self) -> Path:
         return self.models_dir / self.model_name
 
+    def _has(self, name: str) -> bool:
+        return (self.models_dir / name / "model_index.json").is_file()
+
     @property
     def installed(self) -> bool:
-        return (self.model_dir / "model_index.json").is_file()
+        return self._has(self.model_name) or self._has(self.edit_model)
+
+    def _model_for(self, edit: bool) -> str:
+        if not edit:
+            if self._has(self.model_name):
+                return self.model_name
+            if self._has(self.edit_model):
+                return self.edit_model
+            raise ImageEngineError(f"No image model is installed in {self.models_dir}")
+        for name in (self.edit_model, self.model_name):
+            if self._has(name) and family_of(self.models_dir / name).inpainting:
+                return name
+        raise ImageEngineError("No installed image model can edit part of a picture")
 
     def status(self) -> dict[str, Any]:
         return {
             "installed": self.installed,
-            "model": self.model_name,
+            "model": self.model_name if self._has(self.model_name) else self.edit_model,
+            "edit_model": self.edit_model,
             "device": self.device,
-            "loaded": self._pipes is not None,
+            "loaded": self._loaded[0] if self._loaded else None,
             "generating": self._generating,
             "last": self.last,
             "sizes": {name: f"{w}×{h}" for name, (w, h) in SIZES.items()},
@@ -156,29 +218,36 @@ class ImageEngine:
 
     # --- loading ------------------------------------------------------------------------
 
-    def _load(self) -> dict[str, Any]:
-        if self._pipes is not None:
-            return self._pipes
-        if not self.installed:
-            raise ImageEngineError(f"The image model '{self.model_name}' is not installed in {self.models_dir}")
+    def _load(self, name: str) -> dict[str, Any]:
+        if self._loaded is not None and self._loaded[0] == name:
+            return self._loaded[1]
+        if self._loaded is not None:
+            self._loaded = None  # one model in memory at a time
+            gc.collect()
         import openvino_genai as ov_genai
 
-        ensure_scheduler_fix(self.model_dir)
+        model_dir = self.models_dir / name
         started = time.monotonic()
         cache = self.models_dir / ".cache"
         cache.mkdir(parents=True, exist_ok=True)
-        inpainting = ov_genai.InpaintingPipeline(str(self.model_dir), self.device, CACHE_DIR=str(cache))
-        self._pipes = {
-            "inpainting": inpainting,
-            "text2image": ov_genai.Text2ImagePipeline(inpainting),
-            "image2image": ov_genai.Image2ImagePipeline(inpainting),
-        }
-        log.info("Image model %s loaded on %s in %.1fs", self.model_name, self.device, time.monotonic() - started)
-        return self._pipes
+        if family_of(model_dir).inpainting:
+            ensure_scheduler_fix(model_dir)
+            inpainting = ov_genai.InpaintingPipeline(str(model_dir), self.device, CACHE_DIR=str(cache))
+            pipes = {
+                "inpainting": inpainting,
+                "text2image": ov_genai.Text2ImagePipeline(inpainting),
+                "image2image": ov_genai.Image2ImagePipeline(inpainting),
+            }
+        else:
+            pipes = {"image2image": ov_genai.Image2ImagePipeline(str(model_dir), self.device, CACHE_DIR=str(cache))}
+        self._loaded = (name, pipes)
+        log.info("Image model %s loaded on %s in %.1fs", name, self.device, time.monotonic() - started)
+        return pipes
 
     def unload(self) -> None:
         with self._thread_lock:
-            self._pipes = None
+            self._loaded = None
+            gc.collect()
         log.info("Image model unloaded (idle)")
 
     def _schedule_unload(self) -> None:
@@ -194,31 +263,37 @@ class ImageEngine:
     def _run(self, request: ImageRequest, stop: threading.Event) -> GeneratedImage:
         from PIL import Image
 
+        editing = request.edit_area is not None
+        name = self._model_for(editing)
+        family = family_of(self.models_dir / name)
         width, height = SIZES[request.size]
-        steps = QUALITY_STEPS[request.quality]
+        if request.quality == "high" and not editing:
+            width, height = _scaled(width, height, family.high_scale)
+        steps = family.steps[request.quality]
         seed = request.seed if request.seed is not None else secrets.randbelow(2**31)
 
         def callback(step: int, num_steps: int, latent: Any) -> bool:
             return stop.is_set()  # True asks the pipeline to stop
 
         with self._thread_lock:
-            pipes = self._load()
-            common = dict(
-                negative_prompt=request.negative_prompt,
+            pipes = self._load(name)
+            common: dict[str, Any] = dict(
                 num_inference_steps=steps,
-                guidance_scale=request.guidance,
+                guidance_scale=family.guidance,
                 rng_seed=seed,
                 callback=callback,
             )
+            if family.negative_prompt:
+                common["negative_prompt"] = request.negative_prompt
             mode = "text-to-image"
             started = time.monotonic()
             for attempt in (1, 2):
                 if request.reference is not None:
                     with Image.open(request.reference) as reference:
                         base = _fit(reference, width, height)
-                    if request.edit_area is not None:
+                    if editing:
                         mode = "edit"
-                        mask = _mask(width, height, request.edit_area)
+                        mask = _mask(width, height, request.edit_area)  # type: ignore[arg-type]
                         output = pipes["inpainting"].generate(
                             request.prompt, _tensor(base), _tensor(mask),
                             width=width, height=height, strength=max(request.strength, 0.75), **common,
@@ -228,8 +303,12 @@ class ImageEngine:
                         output = pipes["image2image"].generate(
                             request.prompt, _tensor(base), strength=request.strength, **common
                         )
-                else:
+                elif "text2image" in pipes:
                     output = pipes["text2image"].generate(request.prompt, width=width, height=height, **common)
+                else:
+                    # Image-to-image from pure noise is text-to-image (see module docstring).
+                    blank = Image.new("RGB", (width, height), (128, 128, 128))
+                    output = pipes["image2image"].generate(request.prompt, _tensor(blank), strength=1.0, **common)
                 if stop.is_set():
                     raise GenerationStopped("The image was stopped before it finished")
                 pixels = output.data[0]
@@ -248,19 +327,20 @@ class ImageEngine:
                 common["num_inference_steps"] = steps
             elapsed = round(time.monotonic() - started, 1)
 
-        self.last = {"seconds": elapsed, "size": f"{width}×{height}", "steps": steps}
+        self.last = {"seconds": elapsed, "size": f"{width}×{height}", "steps": steps, "model": name}
         meta = {
             "tool": "generate_image",
             "mode": mode,
             "prompt": request.prompt,
-            "negative_prompt": request.negative_prompt,
             "size": f"{width}×{height}",
             "quality": request.quality,
             "steps": steps,
             "seed": seed,
-            "model": self.model_name,
+            "model": name,
             "seconds": elapsed,
         }
+        if family.negative_prompt:
+            meta["negative_prompt"] = request.negative_prompt
         if request.reference is not None:
             meta["strength"] = request.strength
         if request.edit_area is not None:

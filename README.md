@@ -122,14 +122,16 @@ allowed or not), never what it was about.
 - **Attach images** (paperclip or drag-and-drop) to any message — they are saved to the Library.
   Models that can see images (`logos-engineer`, `mimo-v2.6`) look at them; others use them as references.
 - **Create images on this computer**: *"Create a photo of…"*, *"make a moodier version of this"*
-  (with an attached image), *"replace the top-left corner with…"*. About 20–60 seconds each on the
-  Intel Arc GPU; every image is saved to the Library with its prompt and settings.
+  (with an attached image), *"replace the top-left corner with…"*. About 40 seconds each on the
+  Intel Arc GPU (quality *high*: about 1.5 minutes, 1280 px, more detail); every image is saved to the Library with its prompt and settings.
 - **Finished marketing images**: set your brand once in **Settings → Brand** (colours, fonts,
   logo), then ask *"Make an Instagram post for… with the headline …"*. The picture is generated,
   then your exact words are typeset in your fonts — never misspelled. Sizes: Instagram post,
   portrait and story, Facebook, LinkedIn, X, YouTube thumbnail, web banner.
-- The image model (Juggernaut-XL v9, 3.5 GB) lives in `data\models`. Its licence (CreativeML
-  OpenRAIL-M) allows commercial use of the images, with use-based restrictions.
+- Two image models live in `data\models`: **Z-Image Turbo** (8-bit, 9.6 GB, Apache 2.0) creates images
+  and variations; **Juggernaut-XL v9** (3.5 GB, CreativeML OpenRAIL-M) edits regions. Both licences
+  allow commercial use of the images (Juggernaut's with use-based restrictions). One is in memory at
+  a time.
 
 ### The Library of Alexandria
 

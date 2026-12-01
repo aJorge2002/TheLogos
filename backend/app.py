@@ -65,7 +65,9 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.state.workspace.mkdir(parents=True, exist_ok=True)
     app.state.library = Library(store, config.data_dir / "library")  # the Library of Alexandria
     app.state.incognito = IncognitoSessions(config.data_dir / "incognito", store)  # chats that keep nothing
-    app.state.images = ImageEngine(config.data_dir / "models", config.image_model, config.image_device)
+    app.state.images = ImageEngine(
+        config.data_dir / "models", config.image_model, config.image_device, edit_model=config.image_edit_model
+    )
 
     hosts = config.allowed_hosts
     if config.phone_access:

@@ -104,8 +104,10 @@ export interface SystemStatus {
   images?: {
     installed: boolean;
     model: string;
+    edit_model: string;
     device: string;
-    loaded: boolean;
+    /** The model in memory right now, if any. */
+    loaded: string | null;
     generating: boolean;
     last: { seconds: number; size: string; steps: number } | null;
     sizes: Record<string, string>;

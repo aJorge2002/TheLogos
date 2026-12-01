@@ -2,6 +2,25 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Image quality: Z-Image Turbo creates, Juggernaut edits (2026-12-01)
+
+- **Owner's request**: the best image quality this laptop can handle. Owner approved downloading
+  Z-Image Turbo and FLUX.2 klein 4B (both Apache 2.0) to compare against Juggernaut-XL.
+- **Measured here** (1024 px, same four prompts and seeds, 8-bit, Arc 140V): Juggernaut 37 s/image;
+  FLUX.2 klein 13 s (4 steps), clean but slightly over-sharpened; **Z-Image Turbo 39 s (9 steps), the
+  most photographic** (skin texture, light, food). Chosen for creating; klein kept on disk, unused.
+- **OpenVINO GenAI 2026.5 cannot inpaint with Z-Image, FLUX.2 or Qwen-Image**, so region edits stay
+  with Juggernaut (SDXL). One model in memory at a time; switching unloads the other.
+- **One pipeline for creating and variations**: Z-Image's text-to-image pipeline cannot be built
+  from a shared one, but image-to-image at strength 1 from a blank image gives the identical result
+  (verified pixel for pixel), so only one copy of the model is loaded.
+- **Quality**: draft 6 steps (32 s), standard 9 (39 s), high 9 steps at 1.25x width/height
+  (1280 px, 97 s). 1440 px took 149 s: too slow for a default. Z-Image ignores negative prompts
+  (no guidance); `remove` still uses them on Juggernaut.
+- Converted locally from the original safetensors with optimum-intel 2.3 in a throwaway
+  environment (deleted with the 46 GB of originals); compiled cache rebuilt on first use.
+- Qwen-Image (20B) skipped: minutes per image here, and its strength (text) is done by typesetting.
+
 ## Phone access on the home Wi-Fi (2026-11-30)
 
 - **Owner's request**: use The Logos from a phone on the same Wi-Fi. Off by default.
