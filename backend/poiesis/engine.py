@@ -29,6 +29,7 @@ from __future__ import annotations
 import gc
 import json
 import logging
+import math
 import secrets
 import threading
 import time
@@ -81,6 +82,31 @@ def family_of(model_dir: Path) -> Family:
     except (OSError, ValueError):
         name = ""
     return FAMILIES.get(name, SDXL)
+
+
+EDIT_PIXELS = 1024 * 1024  # the edit model's working size (SDXL is trained around one megapixel)
+
+
+def edit_region(
+    size: tuple[int, int], box: tuple[float, float, float, float]
+) -> tuple[tuple[int, int, int, int], tuple[int, int], tuple[float, float, float, float]]:
+    """Where to repaint for a region edit ("inpaint only the masked area").
+
+    Returns the cut-out (the box plus surrounding context, in the photo's own pixels), the size
+    the model works at (about one megapixel, multiples of 64, the cut-out's shape), and the box
+    inside the cut-out as fractions. A small box is enlarged, so it gets more detail; the rest of
+    the photo never goes through the model at all.
+    """
+    width, height = size
+    x0, y0, x1, y1 = box[0] * width, box[1] * height, box[2] * width, box[3] * height
+    context = max(0.5 * max(x1 - x0, y1 - y0), 0.08 * min(width, height))  # so it matches its surroundings
+    left, top = max(0, int(x0 - context)), max(0, int(y0 - context))
+    right, bottom = min(width, math.ceil(x1 + context)), min(height, math.ceil(y1 + context))
+    crop_w, crop_h = right - left, bottom - top
+    scale = min(math.sqrt(EDIT_PIXELS / (crop_w * crop_h)), 4.0)
+    work = (max(256, int(crop_w * scale) // 64 * 64), max(256, int(crop_h * scale) // 64 * 64))
+    inner = ((x0 - left) / crop_w, (y0 - top) / crop_h, (x1 - left) / crop_w, (y1 - top) / crop_h)
+    return (left, top, right, bottom), work, inner
 
 
 def _scaled(width: int, height: int, scale: float) -> tuple[int, int]:
@@ -287,22 +313,26 @@ class ImageEngine:
                 common["negative_prompt"] = request.negative_prompt
             mode = "text-to-image"
             started = time.monotonic()
+            if editing:
+                with Image.open(request.reference) as reference:  # type: ignore[arg-type]
+                    original = reference.convert("RGB")
+                width, height = original.size  # an edit keeps the photo's own size
+                crop, work, inner = edit_region(original.size, request.edit_area)  # type: ignore[arg-type]
+                piece = original.crop(crop)
             for attempt in (1, 2):
-                if request.reference is not None:
+                if editing:
+                    mode = "edit"
+                    output = pipes["inpainting"].generate(
+                        request.prompt, _tensor(piece.resize(work, Image.LANCZOS)), _tensor(_mask(*work, inner)),
+                        width=work[0], height=work[1], strength=max(request.strength, 0.75), **common,
+                    )
+                elif request.reference is not None:
                     with Image.open(request.reference) as reference:
                         base = _fit(reference, width, height)
-                    if editing:
-                        mode = "edit"
-                        mask = _mask(width, height, request.edit_area)  # type: ignore[arg-type]
-                        output = pipes["inpainting"].generate(
-                            request.prompt, _tensor(base), _tensor(mask),
-                            width=width, height=height, strength=max(request.strength, 0.75), **common,
-                        )
-                    else:
-                        mode = "from reference"
-                        output = pipes["image2image"].generate(
-                            request.prompt, _tensor(base), strength=request.strength, **common
-                        )
+                    mode = "from reference"
+                    output = pipes["image2image"].generate(
+                        request.prompt, _tensor(base), strength=request.strength, **common
+                    )
                 elif "text2image" in pipes:
                     output = pipes["text2image"].generate(request.prompt, width=width, height=height, **common)
                 else:
@@ -312,11 +342,6 @@ class ImageEngine:
                 if stop.is_set():
                     raise GenerationStopped("The image was stopped before it finished")
                 pixels = output.data[0]
-                if mode == "edit":
-                    # A general model re-renders the whole picture; keep the original outside the
-                    # edited area, blended through the soft-edged mask.
-                    weight = np.asarray(mask.convert("L"), dtype=np.float32)[..., None] / 255.0
-                    pixels = (np.asarray(base, dtype=np.float32) * (1 - weight) + pixels.astype(np.float32) * weight).astype(np.uint8)
                 score = noise_score(pixels)
                 if score < NOISE_THRESHOLD:
                     break
@@ -326,6 +351,14 @@ class ImageEngine:
                 steps += 1
                 common["num_inference_steps"] = steps
             elapsed = round(time.monotonic() - started, 1)
+            if editing:
+                # Back to the photo's own pixels: the repainted cut-out is blended in through a
+                # soft-edged mask, and everything outside it is the original, exactly.
+                painted = Image.fromarray(np.asarray(pixels)).resize(piece.size, Image.LANCZOS)
+                merged = Image.composite(painted, piece, _mask(*piece.size, inner).convert("L"))
+                result = original.copy()
+                result.paste(merged, crop[:2])
+                pixels = np.asarray(result)
 
         self.last = {"seconds": elapsed, "size": f"{width}×{height}", "steps": steps, "model": name}
         meta = {

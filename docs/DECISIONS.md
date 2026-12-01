@@ -2,6 +2,18 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Region edits keep the photo's full size (2026-12-01)
+
+- Found live: an edit of a 1280 px image came back at 1024 px, centre-cropped to the nearest
+  standard shape. Now edits **inpaint only the masked area**: the box plus context is cut out of the
+  photo at full resolution, scaled to ~1 megapixel (multiples of 64, same shape), repainted, scaled
+  back and blended in through a soft mask. The result has the original's exact size; pixels outside
+  the cut-out are the original, exactly; small boxes get more detail (enlarged up to 4x).
+- **Known limit, measured**: removing a *large* object (a bicycle filling most of the frame) with
+  the general SDXL model repaints the box as a new scene (strength 1), and a quick colour pre-fill at
+  lower strength left a flat panel. The proper fix is a dedicated inpainting model (SDXL Inpainting
+  0.1, ~7 GB) — proposed to the owner, not installed.
+
 ## Image quality: Z-Image Turbo creates, Juggernaut edits (2026-12-01)
 
 - **Owner's request**: the best image quality this laptop can handle. Owner approved downloading

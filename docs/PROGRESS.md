@@ -3,6 +3,8 @@
 ## Current status: Images and marketing complete (2026-12-01)
 
 **Verified accomplishments**
+- Region edits (2026-12-01): keep the photo's full size (live: 1536x1024 in, 1536x1024 out); large
+  object removal still weak with the general model (dedicated inpainting model proposed).
 - Image quality (2026-12-01): Z-Image Turbo creates (39 s, high 97 s), Juggernaut edits; real-GPU
   test passes (create on Z-Image, edit on Juggernaut, outside the edit untouched).
 - Phone QR code (2026-12-01): live test server, this PC over its Wi-Fi address as the phone — the
@@ -28,7 +30,7 @@
   subline and button; both steps allowed automatically and audited. A reference image attached in
   chat was used via its library id by a model without vision (variation in 24 s).
 - Live migrations v3 → v4 with backup.
-- Automated tests: **backend 388 passed** (+1 GPU test passing on demand), **frontend 52 passed**.
+- Automated tests: **backend 396 passed** (+1 GPU test passing on demand), **frontend 52 passed**.
 
 **Known limitations**: one image model (Juggernaut-XL); no dedicated inpainting model (edits are
 masked image-to-image); image creation pauses chat models on the shared GPU; local quality is below

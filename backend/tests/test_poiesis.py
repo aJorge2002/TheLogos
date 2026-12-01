@@ -149,6 +149,48 @@ async def test_region_edits_use_the_edit_model_and_only_one_model_is_kept_loaded
     assert engine.status()["loaded"] == "juggernaut-xl-v9-int8-ov"  # the creation model was let go
 
 
+def _photo(path, size=(1600, 1200)):
+    rng = np.random.default_rng(7)
+    pixels = rng.integers(0, 255, (size[1] // 8, size[0] // 8, 3), dtype=np.uint8)
+    Image.fromarray(pixels).resize(size, Image.NEAREST).save(path)
+    return path
+
+
+@pytest.mark.anyio
+async def test_edits_keep_the_photo_full_size_and_leave_the_rest_untouched(two_models, tmp_path):
+    engine, fake, _ = two_models
+    photo = _photo(tmp_path / "photo.png")
+    edited = await engine.generate(ImageRequest("a flower", reference=photo, edit_area=(0.1, 0.1, 0.3, 0.3)))
+    assert edited.image.size == (1600, 1200) and edited.meta["size"] == "1600×1200"
+    before, after = np.asarray(Image.open(photo)).astype(int), np.asarray(edited.image).astype(int)
+    assert np.array_equal(before[600:, 800:], after[600:, 800:])  # far from the edit: the original, exactly
+    assert np.abs(before[150:300, 200:400] - after[150:300, 200:400]).mean() > 5  # inside: repainted
+    call = fake.calls[-1]
+    width, height = call["width"], call["height"]
+    assert width % 64 == 0 and height % 64 == 0 and 0.5e6 < width * height <= 1.1 * 1024 * 1024
+    assert call["args"][0].shape[1:3] == (height, width)  # the model sees the cut-out, at its working size
+
+
+@pytest.mark.anyio
+async def test_small_edits_are_repainted_with_more_detail(two_models, tmp_path):
+    engine, fake, _ = two_models
+    photo = _photo(tmp_path / "photo.png")
+    await engine.generate(ImageRequest("a small bird", reference=photo, edit_area=(0.45, 0.45, 0.55, 0.55)))
+    call = fake.calls[-1]
+    # The area around a 160x120 px box is cut out and enlarged, not squeezed into a 1024 px whole picture.
+    assert call["width"] >= 768 and call["args"][0].shape[2] == call["width"]
+
+
+@pytest.mark.anyio
+async def test_edits_of_odd_shapes_are_not_cropped(two_models, tmp_path):
+    engine, fake, _ = two_models
+    photo = _photo(tmp_path / "wide.png", size=(2400, 800))
+    edited = await engine.generate(ImageRequest("sea", reference=photo, edit_area=(0.0, 0.0, 1.0, 1.0)))
+    assert edited.image.size == (2400, 800)
+    call = fake.calls[-1]
+    assert abs(call["width"] / call["height"] - 3.0) < 0.25  # the whole picture keeps its shape
+
+
 @pytest.mark.anyio
 async def test_high_quality_means_more_detail_from_the_creation_model(two_models):
     engine, fake, _ = two_models
