@@ -373,6 +373,9 @@ export interface Plan {
   last_run_at: string | null;
   origin_conversation_id: number | null;
   conversation_id: number | null;
+  /** The model every step uses; null: the model of the chat the plan came from. */
+  provider: string | null;
+  model: string | null;
   error: string | null;
   created_at: string;
   updated_at: string;

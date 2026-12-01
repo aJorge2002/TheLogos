@@ -59,7 +59,13 @@ async def edit_plan(plan_id: int, body: PlanIn, request: Request) -> dict[str, A
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     steps = [step.model_dump() for step in body.steps]
-    return _act(request, plan_id, lambda i: _plans(request).edit(i, title=body.title, goal=body.goal, steps=steps, schedule=schedule))
+    return _act(
+        request,
+        plan_id,
+        lambda i: _plans(request).edit(
+            i, title=body.title, goal=body.goal, steps=steps, schedule=schedule, provider=body.provider, model=body.model
+        ),
+    )
 
 
 @router.post("/{plan_id}/approve")

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   editPlan: vi.fn(),
   deletePlan: vi.fn(),
   decideApproval: vi.fn(),
+  models: vi.fn(),
 }));
 
 vi.mock("../api/client", async (original) => {
@@ -31,6 +32,8 @@ function plan(overrides: Partial<Plan>): Plan {
     last_run_at: null,
     origin_conversation_id: 3,
     conversation_id: null,
+    provider: null,
+    model: null,
     error: null,
     created_at: "",
     updated_at: "",
@@ -48,6 +51,11 @@ beforeEach(() => {
   mocks.editPlan.mockResolvedValue({});
   mocks.deletePlan.mockResolvedValue(undefined);
   mocks.decideApproval.mockResolvedValue({});
+  mocks.models.mockResolvedValue({
+    status: "ok",
+    errors: [],
+    models: [{ id: "ollama/gpt-oss:20b", name: "gpt-oss:20b", provider: "ollama", provider_label: "Ollama", local: true, details: {} }],
+  });
 });
 afterEach(() => {
   cleanup();
@@ -100,6 +108,8 @@ describe("PlansDialog", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     fireEvent.change(screen.getByLabelText("Step 2 title"), { target: { value: "Write the morning note" } });
     fireEvent.change(screen.getByLabelText("Schedule"), { target: { value: "daily 08:00" } });
+    await screen.findByRole("option", { name: "gpt-oss:20b" });
+    fireEvent.change(screen.getByLabelText("Model"), { target: { value: "ollama/gpt-oss:20b" } });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Save plan" }));
     });
@@ -107,6 +117,8 @@ describe("PlansDialog", () => {
       title: "Daily briefing",
       goal: "Start each day informed",
       schedule: "daily 08:00",
+      provider: "ollama",
+      model: "gpt-oss:20b",
       steps: [
         { title: "Check notes", instruction: "Search open tasks" },
         { title: "Write the morning note", instruction: "Write the note" },

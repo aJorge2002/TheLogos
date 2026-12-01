@@ -220,3 +220,6 @@ class PlanIn(BaseModel):
     goal: str = Field(..., min_length=1, max_length=2000)
     steps: list[PlanStepIn] = Field(..., min_length=1, max_length=12)
     schedule: str | None = Field(None, max_length=60)  # 'daily 08:00', 'weekdays 07:30', … or empty
+    # The model every step uses; empty: the model of the chat the plan came from.
+    provider: str | None = Field(None, max_length=64)
+    model: str | None = Field(None, max_length=200)

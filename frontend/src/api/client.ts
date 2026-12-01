@@ -124,7 +124,10 @@ export const api = {
     json<{ vaults: Vault[]; auto: boolean }>("/api/knowledge/settings", { method: "PUT", body: JSON.stringify(values) }),
   detectedVaults: () => json<{ name: string; path: string }[]>("/api/knowledge/vaults/detected"),
   plans: () => json<Plan[]>("/api/plans"),
-  editPlan: (id: number, plan: { title: string; goal: string; steps: { title: string; instruction: string }[]; schedule: string }) =>
+  editPlan: (
+    id: number,
+    plan: { title: string; goal: string; steps: { title: string; instruction: string }[]; schedule: string; provider?: string | null; model?: string | null },
+  ) =>
     json<Plan>(`/api/plans/${id}`, { method: "PUT", body: JSON.stringify(plan) }),
   planAction: (id: number, action: "approve" | "reject" | "run" | "pause" | "resume" | "cancel") =>
     json<Plan>(`/api/plans/${id}/${action}`, { method: "POST" }),

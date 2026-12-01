@@ -198,3 +198,18 @@ def test_step_prompts_carry_the_goal_and_earlier_results():
     prompt = step_prompt(plan, plan["steps"][1])
     assert "step 2 of 3" in prompt and "Goal: G" in prompt and "found x" in prompt
     assert "2. B (this step)" in prompt and "3. C (later)" in prompt and prompt.rstrip().endswith("what you found or made.")
+
+
+def test_each_plan_can_use_its_own_model(client, provider, app):
+    plan = make_plan(app, steps=[STEPS[0]])
+    edited = client.put(
+        f"/api/plans/{plan['id']}",
+        json={"title": "Bakeries", "goal": "g", "steps": [STEPS[0]], "provider": "ollama", "model": "logos-reasoning:latest"},
+    ).json()
+    assert (edited["provider"], edited["model"]) == ("ollama", "logos-reasoning:latest")
+    provider.script = [{"chunks": ["done"]}]
+    client.post(f"/api/plans/{plan['id']}/approve")
+    wait_for(client, plan["id"], {"done", "failed"})
+    assert provider.calls[-1]["model"] == "logos-reasoning:latest"
+    cleared = client.put(f"/api/plans/{plan['id']}", json={"title": "Bakeries", "goal": "g", "steps": [STEPS[0]], "model": ""}).json()
+    assert cleared["model"] is None and cleared["provider"] is None

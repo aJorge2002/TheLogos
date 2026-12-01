@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
-import type { Approval, Plan, PlanStatus, PlanStep } from "../api/types";
+import type { Approval, ModelInfo, Plan, PlanStatus, PlanStep } from "../api/types";
 import { relativeTime } from "../lib/format";
 import { Dialog } from "./Dialog";
 import { Markdown } from "./Markdown";
@@ -126,6 +126,7 @@ function PlanCard({
       <p className="mt-1 text-xs text-muted">
         {plan.schedule_text}
         {plan.status === "approved" && plan.next_run_at && ` · next run ${relativeTime(plan.next_run_at)}`}
+        {` · ${plan.model ?? "the chat's model"}`}
         {plan.runs > 0 && ` · ran ${plan.runs} time${plan.runs === 1 ? "" : "s"}`}
         {plan.last_run_at && `, last ${relativeTime(plan.last_run_at)}`}
       </p>
@@ -254,6 +255,15 @@ function PlanEditor({ plan, onDone, onAction }: { plan: Plan; onDone: () => void
   const [goal, setGoal] = useState(plan.goal);
   const [schedule, setSchedule] = useState(scheduleText(plan));
   const [steps, setSteps] = useState(plan.steps.map((s) => ({ title: s.title, instruction: s.instruction })));
+  const [model, setModel] = useState(plan.model ? `${plan.provider}/${plan.model}` : "");
+  const [models, setModels] = useState<ModelInfo[]>([]);
+  useEffect(() => {
+    void api
+      .models()
+      .then((r) => setModels(r.models))
+      .catch(() => undefined);
+  }, []);
+  const chosen = models.find((m) => m.id === model);
 
   const setStep = (index: number, changes: Partial<{ title: string; instruction: string }>) =>
     setSteps((current) => current.map((s, i) => (i === index ? { ...s, ...changes } : s)));
@@ -283,6 +293,20 @@ function PlanEditor({ plan, onDone, onAction }: { plan: Plan; onDone: () => void
           value={schedule}
           onChange={(e) => setSchedule(e.target.value)}
         />
+      </div>
+      <div>
+        <label className="label" htmlFor={`plan-model-${plan.id}`}>
+          Model
+        </label>
+        <select id={`plan-model-${plan.id}`} className="field" value={model} onChange={(e) => setModel(e.target.value)}>
+          <option value="">The model of the chat it came from</option>
+          {models.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+        <p className="mt-0.5 text-xs text-muted">Bigger models (e.g. gpt-oss:20b) follow multi-step work more closely; smaller ones are faster.</p>
       </div>
       <fieldset className="space-y-2">
         <legend className="label">Steps</legend>
@@ -318,7 +342,11 @@ function PlanEditor({ plan, onDone, onAction }: { plan: Plan; onDone: () => void
           type="button"
           className="btn-primary py-1"
           disabled={!title.trim() || !goal.trim() || steps.some((s) => !s.title.trim() || !s.instruction.trim())}
-          onClick={() => void onAction(() => api.editPlan(plan.id, { title, goal, steps, schedule })).then(onDone)}
+          onClick={() =>
+            void onAction(() =>
+              api.editPlan(plan.id, { title, goal, steps, schedule, provider: chosen?.provider ?? null, model: chosen?.name ?? null }),
+            ).then(onDone)
+          }
         >
           Save plan
         </button>

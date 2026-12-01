@@ -166,15 +166,29 @@ class Plans:
             )
         return self.get(plan_id)  # type: ignore[return-value]
 
-    def edit(self, plan_id: int, *, title: str, goal: str, steps: list[dict[str, str]], schedule: dict[str, Any] | None) -> dict[str, Any]:
+    def edit(
+        self,
+        plan_id: int,
+        *,
+        title: str,
+        goal: str,
+        steps: list[dict[str, str]],
+        schedule: dict[str, Any] | None,
+        provider: str | None = None,
+        model: str | None = None,
+    ) -> dict[str, Any]:
+        """``model`` None: the plan uses the model of the chat it came from (or the default)."""
         plan = self._require(plan_id)
         if plan["status"] not in EDITABLE:
             raise ValueError("Pause the plan before changing it")
         steps = _clean_steps(steps)
         with self.store._connect() as conn:
             conn.execute(
-                "UPDATE plans SET title = ?, goal = ?, schedule = ?, updated_at = ? WHERE id = ?",
-                (_clean(title, 120) or plan["title"], _clean(goal, 2000) or plan["goal"], json.dumps(schedule) if schedule else None, _utc(), plan_id),
+                "UPDATE plans SET title = ?, goal = ?, schedule = ?, provider = ?, model = ?, updated_at = ? WHERE id = ?",
+                (
+                    _clean(title, 120) or plan["title"], _clean(goal, 2000) or plan["goal"],
+                    json.dumps(schedule) if schedule else None, provider if model else None, model or None, _utc(), plan_id,
+                ),
             )
             conn.execute("DELETE FROM plan_steps WHERE plan_id = ?", (plan_id,))
             conn.executemany(
