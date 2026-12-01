@@ -126,16 +126,17 @@ async def assign_work(arguments: dict[str, Any], context: ToolContext) -> str:
         raise ToolError(f"{DEPARTMENT_LABELS[department]} does: {', '.join(KINDS[department])}")
     ids = arguments.get("prospect_ids") or []
     names = [str(n) for n in arguments.get("business_names") or [] if str(n).strip()]
+    businesses = [b for b in arguments.get("businesses") or [] if isinstance(b, dict) and str(b.get("name") or "").strip()][:50]
     which = arguments.get("which")
-    if not ids and not names and which != "found_without_website":
-        raise ToolError("Say which businesses: prospect_ids, business_names, or which='found_without_website'")
+    if not ids and not names and not businesses and which != "found_without_website":
+        raise ToolError("Say which businesses: businesses (with details), business_names, prospect_ids, or which='found_without_website'")
     if not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
         raise ToolError("prospect_ids must be whole numbers (from find_prospects)")
     try:
         order = company.orders.create(
             "director",
             "assign",
-            input={"department": department, "kind": kind, "prospect_ids": ids, "business_names": names[:50], "which": which},
+            input={"department": department, "kind": kind, "prospect_ids": ids, "business_names": names[:50], "businesses": businesses, "which": which},
             created_by="agent",
         )
     except OrderError as exc:
@@ -143,15 +144,32 @@ async def assign_work(arguments: dict[str, Any], context: ToolContext) -> str:
     company.wake("director")
     return (
         f"The Director opened order #{order['id']}: {KINDS[department][kind].lower()} by {DEPARTMENT_LABELS[department]} "
-        f"for {', '.join(names) or (str(len(ids)) + ' prospect(s)' if ids else 'every found prospect without a website')}. "
+        f"for {_who(names, businesses, ids)}. "
         "The departments work on it in the background and hand off to each other; the user follows it under Business → Floor, "
         "and anything to send waits for their approval in Outreach."
     )
 
 
+def _who(names: list[str], businesses: list[dict[str, Any]], ids: list[int]) -> str:
+    parts = []
+    if businesses:
+        parts.append(f"{len(businesses)} business(es) with their details ({', '.join(str(b['name']) for b in businesses[:5])}{'…' if len(businesses) > 5 else ''})")
+    if names:
+        parts.append(", ".join(names))
+    if ids:
+        parts.append(f"{len(ids)} prospect(s)")
+    return "; ".join(parts) or "every found prospect without a website"
+
+
 async def company_status(arguments: dict[str, Any], context: ToolContext) -> str:
     return _company(context).summary() or "No work orders yet."
 
+
+_BRAND = {
+    "brand_colors": {"type": "string", "description": "The business's own colours, e.g. 'blue and orange like their vans'"},
+    "personality": {"type": "string", "description": "How the business comes across, e.g. 'family-owned, friendly, old-school'"},
+    "facts": {"type": "string", "description": "Facts the user vouches for, which the website may state, e.g. 'Serving Jupiter since 1990'"},
+}
 
 _FIELDS = {
     "category": {"type": "string", "description": "e.g. bakery, plumber"},
@@ -162,6 +180,7 @@ _FIELDS = {
     "website": {"type": "string", "description": "Their website; leave empty if they have none"},
     "next_action": {"type": "string", "description": "What happens next, e.g. 'Send site preview'"},
     "follow_up_on": {"type": "string", "description": "Date to follow up, YYYY-MM-DD"},
+    **_BRAND,
 }
 
 
@@ -172,15 +191,34 @@ def business_tools() -> list[Tool]:
             description=(
                 "Give work to the agency's departments, which then do it in the background and hand it on: web_studio "
                 "builds a business a website (then outreach drafts the email); outreach drafts an outreach email; sales "
-                "qualifies a business. Nothing is sent: drafts wait for the user. Name the businesses, give prospect ids, "
-                "or use which='found_without_website'."
+                "qualifies a business. Nothing is sent: drafts wait for the user. When the user pastes a list or table of "
+                "businesses, pass every row in 'businesses' with all its details (name, location/area, phone, category, "
+                "email, and any colours, personality or facts the user gave); otherwise name them, give prospect ids, or "
+                "use which='found_without_website'."
             ),
             parameters={
                 "type": "object",
                 "properties": {
                     "department": {"type": "string", "enum": ["web_studio", "outreach", "sales"]},
                     "kind": {"type": "string", "enum": ["build_site", "revise_site", "draft_email", "qualify"], "description": "Optional; the department's main job by default"},
-                    "business_names": {"type": "array", "items": {"type": "string"}, "description": "Business names (new ones are added as prospects)"},
+                    "businesses": {
+                        "type": "array",
+                        "description": "Businesses with their details, e.g. from a pasted list (new ones are added as prospects)",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "category": {"type": "string"},
+                                "location": {"type": "string", "description": "Town, area or address"},
+                                "phone": {"type": "string"},
+                                "email": {"type": "string"},
+                                "notes": {"type": "string", "description": "Anything else, e.g. the listing link it came from"},
+                                **_BRAND,
+                            },
+                            "required": ["name"],
+                        },
+                    },
+                    "business_names": {"type": "array", "items": {"type": "string"}, "description": "Just names (new ones are added as prospects)"},
                     "prospect_ids": {"type": "array", "items": {"type": "integer"}, "description": "Prospect numbers from find_prospects"},
                     "which": {"type": "string", "enum": ["found_without_website"], "description": "Every prospect at stage 'found' with no website"},
                 },
@@ -233,7 +271,8 @@ def business_tools() -> list[Tool]:
             name="update_prospect",
             description=(
                 "Update a prospect (the user approves each change): move it to another stage, set the next action or "
-                "follow-up date, fill in contact details, or add a note to its history."
+                "follow-up date, fill in contact details, record its colours, personality or facts the user knows (Web "
+                "Studio uses them on the website), or add a note to its history."
             ),
             parameters={
                 "type": "object",

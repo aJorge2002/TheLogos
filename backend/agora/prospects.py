@@ -23,19 +23,26 @@ STAGE_LABELS = {
     "won": "Won",
     "lost": "Lost",
 }
-FIELDS = ("name", "category", "location", "contact", "email", "phone", "website", "next_action", "notes")
-LIMITS = {"name": 200, "category": 100, "location": 300, "contact": 200, "email": 200, "phone": 60, "website": 300, "next_action": 500, "notes": 5000}
+FIELDS = ("name", "category", "location", "contact", "email", "phone", "website", "next_action", "notes", "brand_colors", "personality", "facts")
+LIMITS = {
+    "name": 200, "category": 100, "location": 300, "contact": 200, "email": 200, "phone": 60, "website": 300, "next_action": 500,
+    "notes": 5000, "brand_colors": 200, "personality": 500, "facts": 2000,
+}
+MULTILINE = ("notes", "facts")  # keep line breaks
 MAX_IMPORT_ROWS = 5000
 # Column names people use in spreadsheets and exports → our fields.
 _COLUMNS = {
     "name": ("name", "business", "business name", "company", "company name", "title"),
     "category": ("category", "type", "industry", "categories", "business type"),
-    "location": ("location", "address", "city", "town", "full address", "street"),
+    "location": ("location", "address", "city", "town", "full address", "street", "area", "neighborhood", "neighbourhood"),
     "contact": ("contact", "owner", "person", "contact name"),
     "email": ("email", "e-mail", "email address", "mail"),
     "phone": ("phone", "telephone", "phone number", "tel", "mobile"),
     "website": ("website", "url", "site", "web", "homepage"),
     "notes": ("notes", "note", "description", "comments"),
+    "brand_colors": ("colors", "colours", "brand colors", "brand colours"),
+    "personality": ("personality", "tone", "style"),
+    "facts": ("facts", "about"),
 }
 
 
@@ -62,9 +69,73 @@ def _date(value: Any) -> str | None:
 
 def _clean(field: str, value: Any) -> str:
     text = str(value or "").strip()
-    if field != "notes":
+    if field not in MULTILINE:
         text = " ".join(text.split())
     return text[: LIMITS[field]]
+
+
+_LINK = re.compile(r"\[([^\]]*)\]\((https?://[^)\s]+)\)")
+_IGNORED = {"#", "no", "no.", "nr", "rank", ""}
+
+
+def _cell(text: str) -> tuple[str, list[str]]:
+    """A pasted cell without Markdown: [text](url) → text (the url is returned), **bold** → bold."""
+    urls = [m.group(2) for m in _LINK.finditer(text)]
+    text = _LINK.sub(lambda m: m.group(1), text)
+    text = re.sub(r"(\*\*|__|`)", "", text)
+    return " ".join(text.split()), urls
+
+
+def parse_table(text: str) -> list[dict[str, str]]:
+    """Rows of a CSV, a tab-separated paste or a Markdown table, as prospect fields. Raises
+    ValueError when no column holds the business name. Rows without a name are dropped."""
+    return [row for row in read_table(text)[0] if row.get("name")]
+
+
+def read_table(text: str) -> tuple[list[dict[str, str]], dict[str, str]]:
+    """(rows, {field: the column it came from}); rows without a name are kept (counted as skipped)."""
+    text = text.lstrip("\ufeff").strip()
+    lines = [line for line in text.splitlines() if line.strip()]
+    if lines and lines[0].lstrip().startswith("|"):
+        table = []
+        for line in lines:
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
+                continue  # the |---|---| line
+            table.append(cells)
+        header, body = (table[0], table[1:]) if table else ([], [])
+    else:
+        try:
+            dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
+        except csv.Error:
+            dialect = csv.excel
+        table = list(csv.reader(io.StringIO(text), dialect=dialect))
+        header, body = (table[0], table[1:]) if table else ([], [])
+    columns: dict[int, str] = {}
+    for index, title in enumerate(header):
+        lower = _cell(title)[0].strip().lower()
+        if lower in _IGNORED:
+            continue
+        field = next((f for f, names in _COLUMNS.items() if lower in names), None)
+        if field and field not in columns.values():
+            columns[index] = field
+    titles = {field: _cell(header[index])[0] for index, field in columns.items()}
+    if "name" not in columns.values():
+        raise ValueError("The list needs a column with the business name (e.g. 'name', 'business' or 'company')")
+    rows = []
+    for cells in body:
+        row: dict[str, str] = {}
+        sources: list[str] = []
+        for index, field in columns.items():
+            value, urls = _cell(cells[index] if index < len(cells) else "")
+            sources += urls
+            if value:
+                row[field] = value
+        if sources:
+            listed = "Listing: " + ", ".join(dict.fromkeys(sources))
+            row["notes"] = (row.get("notes", "") + "\n" + listed).strip()
+        rows.append(row)
+    return rows, titles
 
 
 class Prospects:
@@ -157,8 +228,9 @@ class Prospects:
         now = utcnow()
         with self.store._connect() as conn:
             prospect_id = conn.execute(
-                "INSERT INTO prospects (name, category, location, contact, email, phone, website, next_action, notes, "
-                "stage, follow_up_on, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                # Column names are the FIELDS constants; every value is a bound parameter.
+                f"INSERT INTO prospects ({', '.join(FIELDS)}, stage, follow_up_on, source, created_at, updated_at) "
+                f"VALUES ({', '.join('?' for _ in FIELDS)}, ?, ?, ?, ?, ?)",
                 (*(cleaned[f] for f in FIELDS), stage, follow_up, source[:40], now, now),
             ).lastrowid
             self._log(conn, prospect_id, "import" if source == "import" else "created", f"Added ({STAGE_LABELS[stage]})", origin)
@@ -198,7 +270,7 @@ class Prospects:
                 others = [f for f in sets if f != "stage"]
                 if others:
                     described = "; ".join(
-                        f"{f.replace('_', ' ')}: {sets[f] or '(cleared)'}" if f != "notes" else "notes changed" for f in others
+                        f"{f.replace('_', ' ')}: {sets[f] or '(cleared)'}" if f not in MULTILINE else f"{f} changed" for f in others
                     )
                     self._log(conn, prospect_id, "update", described, origin)
             else:
@@ -214,31 +286,25 @@ class Prospects:
     # --- import ------------------------------------------------------------------------------
 
     def import_csv(self, text: str) -> dict[str, Any]:
-        """Add businesses from a CSV export. Columns are matched by common names; rows whose name
-        and location match an existing prospect are skipped."""
-        text = text.lstrip("﻿")
+        return self.import_text(text)
+
+    def import_text(self, text: str) -> dict[str, Any]:
+        """Add businesses from a CSV export or a pasted table (Markdown, tab-separated from a
+        spreadsheet). Columns are matched by common names; rows whose name and location match an
+        existing prospect are skipped. Links in a pasted table are kept in the notes as sources."""
         try:
-            dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
-        except csv.Error:
-            dialect = csv.excel
-        reader = csv.DictReader(io.StringIO(text), dialect=dialect)
-        headers = {h: h.strip().lower() for h in (reader.fieldnames or []) if h}
-        mapping: dict[str, str] = {}
-        for field, names in _COLUMNS.items():
-            column = next((original for original, lower in headers.items() if lower in names), None)
-            if column:
-                mapping[field] = column
-        if "name" not in mapping:
-            raise ProspectError("The CSV needs a column with the business name (e.g. 'name', 'business' or 'company')")
+            rows, titles = read_table(text)
+        except ValueError as exc:
+            raise ProspectError(str(exc)) from None
         with self.store._connect() as conn:
             known = {(r[0].lower(), r[1].lower()) for r in conn.execute("SELECT name, location FROM prospects")}
         added = skipped = 0
+        ids: list[int] = []
         errors: list[str] = []
-        for number, row in enumerate(reader, start=2):
+        for number, values in enumerate(rows, start=2):
             if number - 1 > MAX_IMPORT_ROWS:
                 errors.append(f"Stopped after {MAX_IMPORT_ROWS} rows")
                 break
-            values = {field: (row.get(column) or "") for field, column in mapping.items()}
             key = (_clean("name", values.get("name")).lower(), _clean("location", values.get("location")).lower())
             if not key[0]:
                 skipped += 1
@@ -247,10 +313,10 @@ class Prospects:
                 skipped += 1
                 continue
             try:
-                self.create(values, source="import")
+                ids.append(self.create(values, source="import")["id"])
             except ProspectError as exc:
                 errors.append(f"Row {number}: {exc}")
                 continue
             known.add(key)
             added += 1
-        return {"added": added, "skipped": skipped, "errors": errors[:20], "columns": mapping}
+        return {"added": added, "skipped": skipped, "errors": errors[:20], "columns": titles, "ids": ids}

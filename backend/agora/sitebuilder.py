@@ -437,3 +437,53 @@ nav a:hover{{color:{t.text}}}
 @media (min-width:760px){{.call-bar{{display:none}}}}
 @media (prefers-reduced-motion:reduce){{html{{scroll-behavior:auto}}.btn{{transition:none}}}}
 """
+
+
+# --- the owner's colours ----------------------------------------------------------------------------
+
+COLOR_NAMES = {
+    "red": "#d62828", "crimson": "#b3122e", "maroon": "#7a1f2b", "burgundy": "#800020", "orange": "#f77f00", "amber": "#ffbf00",
+    "yellow": "#f6c90e", "gold": "#d4a017", "lime": "#8bc34a", "green": "#2e9e4f", "olive": "#708238", "teal": "#118a8a",
+    "turquoise": "#1fb5ad", "cyan": "#17b8d6", "aqua": "#17b8d6", "sky": "#4aa3df", "blue": "#1f6fd1", "navy": "#1b2f5e",
+    "royal": "#2952cc", "indigo": "#4b3fb5", "purple": "#7b3fb5", "violet": "#8f5bd6", "lavender": "#a58fd8", "pink": "#e0559a",
+    "magenta": "#c2185b", "brown": "#7b4a2a", "tan": "#b08a5a", "beige": "#c8b48a", "copper": "#b5651d", "bronze": "#a97142",
+    "silver": "#8a8f98", "grey": "#6b7280", "gray": "#6b7280", "charcoal": "#36454f", "black": "#111111", "white": "#ffffff",
+}
+_NEUTRAL = {"black", "white", "grey", "gray", "silver", "charcoal"}
+
+
+def _rgb(hex_colour: str) -> tuple[float, float, float]:
+    h = hex_colour.lstrip("#")
+    return tuple(int(h[i : i + 2], 16) / 255 for i in (0, 2, 4))  # type: ignore[return-value]
+
+
+def _hex(rgb: tuple[float, float, float]) -> str:
+    return "#" + "".join(f"{round(max(0, min(1, c)) * 255):02x}" for c in rgb)
+
+
+def accent_from_colors(text: str, theme: Theme) -> str | None:
+    """An accent colour from the owner's words ("red and white", "#ffcc00"), made dark or light
+    enough to keep its button text readable (contrast ≥ 4.5:1). None when no colour is named.
+    A neutral (black, white, grey) is used only when it is the only colour given."""
+    import colorsys
+
+    words = (text or "").lower()
+    found: list[tuple[int, str, bool]] = [(m.start(), m.group(0), False) for m in re.finditer(r"#[0-9a-f]{6}\b", words)]
+    for name, value in COLOR_NAMES.items():
+        for m in re.finditer(rf"\b{name}\b", words):
+            found.append((m.start(), value, name in _NEUTRAL))
+    if not found:
+        return None
+    found.sort()
+    colourful = [f for f in found if not f[2] and len({round(c, 2) for c in _rgb(f[1])}) > 1]
+    base = (colourful or found)[0][1]
+    ink = on_accent(theme)
+    h, lightness, s = colorsys.rgb_to_hls(*_rgb(base))
+    step = -0.02 if ink == "#ffffff" else 0.02  # darker under white text, lighter under dark text
+    candidate = base
+    for _ in range(60):
+        candidate = _hex(colorsys.hls_to_rgb(h, max(0.0, min(1.0, lightness)), s))
+        if contrast(candidate, ink) >= 4.5:
+            return candidate
+        lightness += step
+    return "#1f2937" if ink == "#ffffff" else "#e5e7eb"

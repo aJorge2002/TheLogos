@@ -2,6 +2,21 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Pasted lists and what the owner knows about a business (2026-12-01)
+
+- **Paste a list** (Prospects): a Markdown table (e.g. from ChatGPT), rows copied from a spreadsheet,
+  or CSV — parsed without a model, columns matched by common names (company, area, phone…).
+  Markdown links are kept in the business's notes as its source and are never opened.
+  "Build sites for these N" follows. Same endpoint as the CSV import.
+- **In chat**, `assign_work` takes `businesses` with their details, so a pasted table keeps phones
+  and towns. A new business gets everything; a known one only has **empty fields filled** — nothing
+  entered before is overwritten without the user's approval (that stays `update_prospect`, which asks).
+- **Brand details per prospect** (schema v9, backup first): `brand_colors`, `personality`, `facts`.
+  Web Studio turns the colours into the accent (adjusted until button text keeps ≥ 4.5:1 contrast;
+  a neutral is used only when it is the only colour named), writes in the given personality, and may
+  state the given facts: the invented-facts check accepts claims found in them and still refuses
+  every other.
+
 ## Agora stages C–D: the company — departments, Web Studio, Outreach (2026-12-01)
 
 - **Agora runs as a company**: Director, Sales, Web Studio and Outreach share one work-order board

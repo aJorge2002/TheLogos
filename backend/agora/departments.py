@@ -80,6 +80,9 @@ async def assign(company: Company, order: dict[str, Any]) -> Outcome:
     names = [str(n) for n in spec.get("business_names") or []]
     for name in names:
         ids.append(company.prospect_for_name(name, origin="agent")["id"])
+    for details in spec.get("businesses") or []:  # a pasted list: names with their details
+        if isinstance(details, dict) and str(details.get("name") or "").strip():
+            ids.append(company.upsert_business(details, origin="agent")["id"])
     ids = list(dict.fromkeys(ids))
     if not ids:
         return Outcome("done", "No businesses matched; nothing assigned", created=[])

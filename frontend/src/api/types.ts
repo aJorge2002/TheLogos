@@ -407,6 +407,10 @@ export interface Prospect {
   next_action: string;
   follow_up_on: string | null;
   notes: string;
+  /** What the owner knows, used by Web Studio: the business's colours, personality, and facts it may state. */
+  brand_colors: string;
+  personality: string;
+  facts: string;
   source: string;
   created_at: string;
   updated_at: string;

@@ -25,6 +25,11 @@ websites folder, real Ollama `qwen3:8b` and the real Z-Image engine on the Arc G
   service name tripped the pressure check — now refused only in subjects.
 - Automated tests: **backend 463 passed** (+2 skipped), **frontend 83 passed**.
 
+- Paste a list + brand details (2026-12-01): live with `qwen3:8b` — a ChatGPT-style Markdown table
+  of HVAC firms imported with phones, towns and listing links kept; Southern Air with "blue and
+  orange", "family-owned, friendly" and two facts built first time (4.3 min, no photos): blue accent,
+  copy in that voice using only those facts, click-to-call. Schema v9. Tests: backend 475, frontend 85.
+
 **Known limitations**: an 8B model fails the strict copy checks some of the time (its repair can
 repeat the rejected answer) — the order fails clearly and **Retry** usually succeeds;
 `gpt-oss:20b` can be chosen for Web Studio in Business → Settings. Generated photos can still show

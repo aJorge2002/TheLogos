@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 DEFAULT_TITLE = "New conversation"
 MAX_TITLE_LENGTH = 200
 
@@ -339,6 +339,17 @@ PRAGMA user_version = 8;
 COMMIT;
 """
 
+# V9: what the owner knows about a business, used by Web Studio: its colours, its personality, and
+# facts the owner vouches for (the copy may state these; it may not invent others).
+_MIGRATE_V9 = """
+BEGIN;
+ALTER TABLE prospects ADD COLUMN brand_colors TEXT NOT NULL DEFAULT '';
+ALTER TABLE prospects ADD COLUMN personality  TEXT NOT NULL DEFAULT '';
+ALTER TABLE prospects ADD COLUMN facts        TEXT NOT NULL DEFAULT '';
+PRAGMA user_version = 9;
+COMMIT;
+"""
+
 _JSON_MESSAGE_FIELDS = ("tool_calls", "attachments", "citations")
 
 
@@ -431,6 +442,11 @@ class Mnemosyne:
                 if not fresh:
                     self._backup(conn, version)
                 conn.executescript(_MIGRATE_V8)
+                version = 8
+            if version < 9:
+                if not fresh:
+                    self._backup(conn, version)
+                conn.executescript(_MIGRATE_V9)
         finally:
             conn.close()
 

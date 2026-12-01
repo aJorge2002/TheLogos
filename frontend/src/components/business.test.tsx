@@ -34,6 +34,9 @@ const crumb: Prospect = {
   next_action: "Call Ana",
   follow_up_on: "2026-12-01",
   notes: "",
+  brand_colors: "",
+  personality: "",
+  facts: "",
   source: "manual",
   created_at: "",
   updated_at: "",
@@ -158,5 +161,17 @@ describe("Business — Prospects", () => {
       fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
     });
     expect(mocks.deleteProspect).toHaveBeenCalledWith(7);
+  });
+
+  it("records what the owner knows for the website: colours, personality, facts", async () => {
+    await prospectsTab();
+    fireEvent.click(await screen.findByRole("button", { name: "Crumb Bakery" }));
+    fireEvent.change(await screen.findByLabelText("Colours (for their website)"), { target: { value: "cream and brown" } });
+    fireEvent.change(screen.getByLabelText("Personality (how their website should sound)"), { target: { value: "warm, family bakery" } });
+    fireEvent.change(screen.getByLabelText("Facts their website may state"), { target: { value: "Baking in Leeds since 2004" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    });
+    expect(mocks.updateProspect).toHaveBeenCalledWith(7, { brand_colors: "cream and brown", personality: "warm, family bakery", facts: "Baking in Leeds since 2004" });
   });
 });

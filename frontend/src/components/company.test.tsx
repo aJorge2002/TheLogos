@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   models: vi.fn(),
   prospects: vi.fn(),
   assignWork: vi.fn(),
+  importProspects: vi.fn(),
 }));
 
 vi.mock("../api/client", async (original) => {
@@ -245,6 +246,20 @@ describe("Settings and Prospects", () => {
     expect(screen.getByText("C:\\Users\\me\\Documents\\Logos Websites")).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save" })));
     expect(mocks.saveCompanySettings.mock.calls[0][0].postal_address).toBe("1 High St");
+  });
+
+  it("adds a pasted list, then builds sites for the new businesses", async () => {
+    mocks.prospects.mockResolvedValue([]);
+    mocks.importProspects.mockResolvedValue({ added: 2, skipped: 0, errors: [], columns: {}, ids: [11, 12] });
+    mocks.assignWork.mockResolvedValue([order({}), order({ id: 2 })]);
+    render(<BusinessPage onClose={vi.fn()} initialTab="prospects" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Paste a list" }));
+    const table = ["| Company | Area | Phone |", "|---|---|---|", "| Southern Air | Loxahatchee | 561-743-3480 |"].join("\n");
+    fireEvent.change(screen.getByLabelText("Paste a list of businesses"), { target: { value: table } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add businesses" })));
+    expect(mocks.importProspects).toHaveBeenCalledWith(table);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Build sites for these 2" })));
+    expect(mocks.assignWork).toHaveBeenCalledWith("web_studio", "build_site", [11, 12]);
   });
 
   it("builds sites for selected prospects", async () => {

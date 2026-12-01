@@ -342,12 +342,24 @@ class Company:
         self.wake(department)
         return created
 
-    def prospect_for_name(self, name: str, *, origin: str = "user") -> dict[str, Any]:
+    def upsert_business(self, details: dict[str, Any], *, origin: str = "user") -> dict[str, Any]:
+        """A business from a pasted list: a new one is added with everything given; for one already
+        known, details only fill fields that are empty (nothing entered before is overwritten)."""
+        from backend.agora.prospects import FIELDS
+
+        given = {k: str(v).strip() for k, v in details.items() if k in FIELDS and k != "name" and v not in (None, "")}
+        prospect = self.prospect_for_name(" ".join(str(details.get("name") or "").split()), origin=origin, values=given)
+        missing = {k: v for k, v in given.items() if not prospect.get(k)}
+        if missing:
+            prospect = self.prospects.update(prospect["id"], missing, origin=origin)
+        return prospect
+
+    def prospect_for_name(self, name: str, *, origin: str = "user", values: dict[str, Any] | None = None) -> dict[str, Any]:
         with self.store._connect() as conn:
             row = conn.execute("SELECT id FROM prospects WHERE lower(name) = lower(?) ORDER BY id LIMIT 1", (name,)).fetchone()
         if row:
             return self.prospects.get(row[0])
-        return self.prospects.create({"name": name}, origin=origin, source="web_studio")
+        return self.prospects.create({**(values or {}), "name": name}, origin=origin, source="web_studio")
 
     def build(self, name: str) -> dict[str, Any]:
         """Web Studio's one button: business name in, site (and then an outreach draft) out."""

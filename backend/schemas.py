@@ -240,6 +240,9 @@ class ProspectIn(BaseModel):
     next_action: str | None = Field(None, max_length=500)
     follow_up_on: str | None = Field(None, max_length=10)  # YYYY-MM-DD
     notes: str | None = Field(None, max_length=5000)
+    brand_colors: str | None = Field(None, max_length=200)
+    personality: str | None = Field(None, max_length=500)
+    facts: str | None = Field(None, max_length=2000)
 
 
 class ProspectPatch(BaseModel):
@@ -254,6 +257,9 @@ class ProspectPatch(BaseModel):
     next_action: str | None = Field(None, max_length=500)
     follow_up_on: str | None = Field(None, max_length=10)  # YYYY-MM-DD, or "" to clear
     notes: str | None = Field(None, max_length=5000)
+    brand_colors: str | None = Field(None, max_length=200)
+    personality: str | None = Field(None, max_length=500)
+    facts: str | None = Field(None, max_length=2000)
     note: str | None = Field(None, max_length=2000)  # adds a note to the activity log
 
 

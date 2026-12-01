@@ -30,7 +30,7 @@ from typing import Any
 import anyio
 
 from backend.agora.company import Company, DepartmentError, Outcome, today_line
-from backend.agora.sitebuilder import THEMES, choose_theme, render_site
+from backend.agora.sitebuilder import THEMES, accent_from_colors, choose_theme, render_site
 
 log = logging.getLogger("logos.agora.web_studio")
 
@@ -84,18 +84,29 @@ def validate_understanding(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def invented_facts(text: str) -> list[str]:
+def invented_facts(text: str, allowed: str = "") -> list[str]:
     """What the copy claims without being told, quoting the words (seen live: a small model
-    repeats the same claim when only told the category)."""
+    repeats the same claim when only told the category). A claim the owner stated in ``allowed``
+    (their facts and personality notes for this business) is not invented."""
+    allowed = " ".join(allowed.lower().split())
     found = []
     for pattern, label in _INVENTED:
-        matches = list(dict.fromkeys(m.group(0).strip() for m in pattern.finditer(text)))
+        matches = list(dict.fromkeys(m.group(0).strip() for m in pattern.finditer(text) if " ".join(m.group(0).lower().split()) not in allowed))
         if matches:
             found.append(f"{label}: " + ", ".join(f"'{m}'" for m in matches[:4]))
     return found
 
 
-def validate_copy(data: dict[str, Any]) -> dict[str, Any]:
+def make_copy_validator(allowed: str = ""):
+    """``validate_copy`` that accepts the claims the owner stated about this business."""
+
+    def validate(data: dict[str, Any]) -> dict[str, Any]:
+        return validate_copy(data, allowed)
+
+    return validate
+
+
+def validate_copy(data: dict[str, Any], allowed: str = "") -> dict[str, Any]:
     content: dict[str, Any] = {
         "business_name": _text(data.get("business_name"), "business_name", 120),
         "tagline": _text(data.get("tagline"), "tagline", 120),
@@ -110,6 +121,8 @@ def validate_copy(data: dict[str, Any]) -> dict[str, Any]:
     }
     if len(content["hero_headline"].split()) > 8:
         raise ValueError("hero_headline must be at most 8 words")
+    if content["tagline"].strip(" .!").lower() == content["hero_headline"].strip(" .!").lower():
+        raise ValueError("the tagline must say something different from the hero_headline")  # seen live: the same line twice
     services = data.get("services")
     if not isinstance(services, list) or not 3 <= len(services) <= 4:
         raise ValueError("services must be a list of 3 or 4 items")
@@ -149,7 +162,7 @@ def validate_copy(data: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("each image prompt must be a full photographic description of 10-25 words, not a label")
 
     words = json.dumps({k: v for k, v in content.items() if k != "image_prompts"}, ensure_ascii=False)
-    found = invented_facts(words)
+    found = invented_facts(words, allowed)
     if found:
         raise ValueError(
             "the copy states facts nobody gave you — " + "; ".join(found) + ". Rewrite every sentence (headline, services, "
@@ -179,6 +192,12 @@ def understanding_prompt(prospect: dict[str, Any]) -> str:
 def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, design_notes: list[str], revision: str = "") -> str:
     known = [f"Name: {prospect['name']}", f"Trade: {category}"]
     known.append(f"Location: {prospect['location']}" if prospect["location"] else "Location: unknown")
+    personality = (prospect.get("personality") or "").strip()
+    facts = (prospect.get("facts") or "").strip()
+    if personality:
+        known.append(f"Personality (write in this voice): {personality}")
+    if facts:
+        known += ["You may use these facts the owner of the agency checked (and only these):", *[f"- {line.strip()}" for line in facts.splitlines() if line.strip()]]
     lines = [
         today_line(),
         "You write the copy for a one-page website that Web Studio (a small web-design agency) is building for a local business.",
@@ -195,7 +214,7 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
     lines += [
         "Rules:",
         "- Write warmly and concretely for this trade; plain English, no hype.",
-        "- NEVER invent facts: no founding year or years in business, no awards, reviews, ratings or testimonials, no prices,",
+        "- NEVER invent facts beyond the ones listed above: no founding year or years in business, no awards, reviews, ratings or testimonials, no prices,",
         "  no licences/certifications/insurance claims, no phone numbers, no guarantees, no '24/7' or 'same-day', no rankings.",
         "- Do not describe their history, team, premises, opening hours, delivery, ordering or booking methods: nobody told you.",
         "- Describe services this trade typically offers, without promising specifics.",
@@ -391,15 +410,23 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
     if "brief" not in order["result"]:
         company.progress(order, "Design brief")
         theme, accent, schema = choose_theme(category, name)
+        own = accent_from_colors(prospect.get("brand_colors") or "", THEMES[theme])  # the business's own colours win
         notes, sources = await design_notes(company)
-        company.progress(order, "Design brief ready", brief={"theme": theme, "accent": accent, "schema": schema, "design_notes": notes, "sources": sources})
+        company.progress(
+            order, "Design brief ready",
+            brief={"theme": theme, "accent": own or accent, "accent_from": (prospect.get("brand_colors") or "") if own else "trade",
+                   "schema": schema, "design_notes": notes, "sources": sources},
+        )
     brief = order["result"]["brief"]
     theme = THEMES[brief["theme"]]
 
     # 3. Copy.
     if "copy" not in order["result"]:
         company.progress(order, "Writing the copy")
-        content, model = await company.ask_json(order, copy_prompt(prospect, category, theme.label, brief["design_notes"], revision), validate_copy)
+        allowed = f"{prospect.get('facts') or ''} {prospect.get('personality') or ''}"
+        content, model = await company.ask_json(
+            order, copy_prompt(prospect, category, theme.label, brief["design_notes"], revision), make_copy_validator(allowed)
+        )
         company.progress(order, "Copy written", copy=content, model=model)
     content = order["result"]["copy"]
 
@@ -486,6 +513,8 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
         "image_prompts": content["image_prompts"],
         "photos": photos,
         "assumptions": notes,
+        "from_the_owner": {k: prospect.get(k) or "" for k in ("brand_colors", "personality", "facts")},
+        "accent_from": brief.get("accent_from", "trade"),
         "missing": missing,
         "design_sources": brief["sources"],
         "created": datetime.now().astimezone().isoformat(timespec="seconds"),

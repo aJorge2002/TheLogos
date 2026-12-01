@@ -171,7 +171,7 @@ def profile_filled(store):
 
 def test_fresh_database_has_the_company_tables(tmp_path):
     store = Mnemosyne(tmp_path / "logos.db")
-    assert store.stats()["schema_version"] == SCHEMA_VERSION == 8
+    assert store.stats()["schema_version"] == SCHEMA_VERSION >= 8
     with store._connect() as conn:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert {"work_orders", "sites", "outreach_drafts"} <= tables
@@ -259,6 +259,8 @@ def test_copy_validation_refuses_invented_facts():
             validate_copy({**COPY, "about": bad})
     with pytest.raises(ValueError, match="8 words"):
         validate_copy({**COPY, "hero_headline": "one two three four five six seven eight nine"})
+    with pytest.raises(ValueError, match="tagline"):
+        validate_copy({**COPY, "tagline": "Bread worth getting up for!"})
     with pytest.raises(ValueError, match="image prompt"):
         validate_copy({**COPY, "image_prompts": ["hero", "installation", "maintenance", "repair"]})
     with pytest.raises(ValueError, match="services"):

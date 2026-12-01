@@ -211,6 +211,8 @@ function ProspectsTab({ selected, onSelect }: { selected: number | null; onSelec
   const [adding, setAdding] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [chosen, setChosen] = useState<Set<number>>(new Set());
+  const [pasting, setPasting] = useState(false);
+  const [imported, setImported] = useState<number[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
 
   async function assign(kind: "build_site" | "draft_email", ids: number[]) {
@@ -239,9 +241,25 @@ function ProspectsTab({ selected, onSelect }: { selected: number | null; onSelec
     return () => window.clearTimeout(timer);
   }, [refresh]);
 
+  async function importText(text: string) {
+    try {
+      const result = await api.importProspects(text);
+      setImported(result.ids ?? []);
+      setPasting(false);
+      setMessage({
+        text: `Added ${result.added}, skipped ${result.skipped} (already here or no name).${result.errors.length ? ` ${result.errors.join(" ")}` : ""}`,
+        error: false,
+      });
+      await refresh();
+    } catch (e) {
+      setMessage({ text: errorText(e), error: true });
+    }
+  }
+
   async function importFile(file: File) {
     try {
       const result = await api.importProspects(await file.text());
+      setImported(result.ids ?? []);
       setMessage({
         text: `Imported ${result.added}, skipped ${result.skipped} (duplicates or no name).${result.errors.length ? ` ${result.errors.join(" ")}` : ""}`,
         error: false,
@@ -283,6 +301,9 @@ function ProspectsTab({ selected, onSelect }: { selected: number | null; onSelec
           <input type="checkbox" checked={noWebsite} onChange={(e) => setNoWebsite(e.target.checked)} /> No website
         </label>
         <span className="ml-auto flex gap-2">
+          <button type="button" className="btn-ghost py-1 text-xs" onClick={() => setPasting(true)} title="Paste a table from ChatGPT, a website or a spreadsheet">
+            Paste a list
+          </button>
           <button type="button" className="btn-ghost py-1 text-xs" onClick={() => fileInput.current?.click()} title="CSV with a name column; also category, address, phone, email, website">
             Import CSV
           </button>
@@ -308,6 +329,29 @@ function ProspectsTab({ selected, onSelect }: { selected: number | null; onSelec
         <p role="status" className={`text-sm ${message.error ? "text-terracotta" : "text-olive"}`}>
           {message.text}
         </p>
+      )}
+
+      {pasting && <PasteList onImport={(text) => void importText(text)} onCancel={() => setPasting(false)} />}
+
+      {imported.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-olive/50 bg-olive/5 px-3 py-1.5 text-sm" role="group" aria-label="Just added">
+          <span className="text-parchment">
+            {imported.length} new business{imported.length === 1 ? "" : "es"} added. Add colours, personality or facts on each one first if you know them.
+          </span>
+          <button
+            type="button"
+            className="btn-primary ml-auto py-0.5 text-xs"
+            onClick={() => {
+              void assign("build_site", imported);
+              setImported([]);
+            }}
+          >
+            Build sites for these {imported.length}
+          </button>
+          <button type="button" className="btn-ghost py-0.5 text-xs" onClick={() => setImported([])}>
+            Not now
+          </button>
+        </div>
       )}
 
       {chosen.size > 0 && (
@@ -403,6 +447,43 @@ function ProspectsTab({ selected, onSelect }: { selected: number | null; onSelec
   );
 }
 
+function PasteList({ onImport, onCancel }: { onImport: (text: string) => void; onCancel: () => void }) {
+  const [text, setText] = useState("");
+  return (
+    <form
+      className="space-y-2 rounded-md border border-bronze/60 bg-ash p-3"
+      aria-label="Paste a list"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (text.trim()) onImport(text);
+      }}
+    >
+      <label className="label" htmlFor="paste-list">
+        Paste a list of businesses
+      </label>
+      <textarea
+        id="paste-list"
+        className="field min-h-40 py-1.5 font-mono text-xs"
+        placeholder={"A table from ChatGPT or a website, or rows copied from a spreadsheet, with a header row, e.g.\n| Company | Area | Phone |\n|---|---|---|\n| Southern Air | Loxahatchee | 561-743-3480 |"}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <p className="text-xs text-muted">
+        Recognised columns: name/company/business, category/type, area/city/address, phone, email, website, colours, personality, facts. Links are kept in each
+        business's notes as its source; they are never opened.
+      </p>
+      <div className="flex justify-end gap-2">
+        <button type="button" className="btn-ghost py-1" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="submit" className="btn-primary py-1" disabled={!text.trim()}>
+          Add businesses
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function AddProspect({ onDone }: { onDone: (created: Prospect | null) => void }) {
   const [values, setValues] = useState({ name: "", category: "", location: "", website: "" });
   const [error, setError] = useState<string | null>(null);
@@ -451,6 +532,8 @@ const EDITABLE: { key: keyof Prospect; label: string; wide?: boolean }[] = [
   { key: "phone", label: "Phone" },
   { key: "website", label: "Website" },
   { key: "next_action", label: "Next action", wide: true },
+  { key: "brand_colors", label: "Colours (for their website)", wide: true },
+  { key: "personality", label: "Personality (how their website should sound)", wide: true },
 ];
 
 function ProspectDetail({ id, onBack }: { id: number; onBack: () => void }) {
@@ -528,6 +611,18 @@ function ProspectDetail({ id, onBack }: { id: number; onBack: () => void }) {
             Follow up on
           </label>
           <input id="p-follow" type="date" className="field py-1 text-sm" value={draft.follow_up_on ?? ""} onChange={(e) => setDraft({ ...draft, follow_up_on: e.target.value || null })} />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="label" htmlFor="p-facts">
+            Facts their website may state
+          </label>
+          <textarea
+            id="p-facts"
+            className="field min-h-16 py-1 text-sm"
+            placeholder="Only what you know is true, one per line, e.g. Serving Jupiter since 1990"
+            value={draft.facts ?? ""}
+            onChange={(e) => setDraft({ ...draft, facts: e.target.value })}
+          />
         </div>
         <div className="sm:col-span-2">
           <label className="label" htmlFor="p-notes">

@@ -172,9 +172,10 @@ export const api = {
   deleteProspect: async (id: number) => {
     await send(`/api/prospects/${id}`, { method: "DELETE" });
   },
-  importProspects: async (csv: string) => {
-    const response = await send("/api/prospects/import", { method: "POST", body: csv, headers: { "Content-Type": "text/csv" } });
-    return (await response.json()) as { added: number; skipped: number; errors: string[]; columns: Record<string, string> };
+  /** A CSV file's text, or a pasted list (Markdown table, rows copied from a spreadsheet). */
+  importProspects: async (text: string) => {
+    const response = await send("/api/prospects/import", { method: "POST", body: text, headers: { "Content-Type": "text/plain" } });
+    return (await response.json()) as { added: number; skipped: number; errors: string[]; columns: Record<string, string>; ids: number[] };
   },
   plans: () => json<Plan[]>("/api/plans"),
   editPlan: (

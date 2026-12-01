@@ -142,6 +142,16 @@ hand work to each other — and stop wherever you must approve something:
 - **Director** — opens work for the others when you ask in a chat, e.g. *"Build sites for every
   found prospect without a website"*, and reports in the daily briefing.
 
+**Getting businesses in.** The Logos does not search the web. Paste a list — for example a table
+ChatGPT made for you, or rows from a spreadsheet — into **Prospects → Paste a list** (or into a
+chat: *"build sites for these"*), or import a CSV. Then **Build sites for these**. Check such lists:
+a search assistant can be wrong about who has no website.
+
+**Make each site theirs.** On a business in Prospects, fill in **Colours** (*"blue and orange like
+their vans"*), **Personality** (*"family-owned, friendly"*) and **Facts their website may state**
+(*"Serving Jupiter since 1990"*) before building — or tell the chat. Web Studio uses their colours,
+writes in that voice and may state those facts, and still never invents others.
+
 The **Floor** shows the whole company live (what each department is doing, handoffs, failures with
 **Retry**, everything waiting for you). **Prospects** has *Build site* / *Draft outreach* per
 business and for a selection. **Settings** (in Business) holds your name, agency, postal address
