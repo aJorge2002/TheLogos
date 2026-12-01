@@ -17,6 +17,7 @@ execution → audit log.
 | 2 | Praxis core: registry, policy, approvals, audit log, agent loop, UI; read-only tools first | ✅ Done |
 | 3 | Write/execute tools: file write, Python, terminal — Allow with safeguards (web fetch deferred) | ✅ Done |
 | 3b | Library of Alexandria: uploads, profiles, browse, model access (pandas, Excel, PDF) | ✅ Done |
+| 3c | Poiesis: images in chat, local image generation (text, reference, edit), marketing kit | ✅ Done |
 | 4 | Knowledge: embeddings, ingestion of the Library, hybrid FTS5 + vector search, RAG with citations, approved memories | Next |
 | 5 | Obsidian: vault indexing, read tools, approved writes to a `Logos/` folder | Planned |
 | 6 | Planning: structured plans, plan approval, resumable step runner, roles | Planned |

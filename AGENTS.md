@@ -9,6 +9,7 @@ Guidance for anyone (human or AI agent) working on The Logos.
   - `mnemosyne/` SQLite memory (conversations, messages, settings)
   - `nous/` intelligence providers (Ollama, OpenAI-compatible), context management
   - `praxis/` tool execution: tools, file sandbox, policy, safeguards, approvals, agent loop
+  - `poiesis/` making things: image engine (OpenVINO GenAI), generate_image, brand kit, compose_marketing
   - `api/` HTTP routers (system, conversations, chat, praxis) · `security.py` cross-origin guard
   - `tests/` pytest suite
 - `frontend/` — React + TypeScript + Vite + Tailwind CSS. Built to `frontend/dist`, which the backend serves.
@@ -37,6 +38,7 @@ Guidance for anyone (human or AI agent) working on The Logos.
 - Write tests → implement the minimal change → run tests → commit a local Git checkpoint.
 - Run everything with `.\test.ps1`. Backend alone: `uv run python -m pytest`.
   (Use `python -m pytest`: Windows Application Control blocks the `pytest.exe` shim on this machine.)
+- The real image engine is tested only with `LOGOS_TEST_GPU=1` (uses the GPU for about a minute).
 - Tests must not touch the real database or a real Ollama: use `create_app(config, registry)` with a
   temporary data directory and a fake provider (`backend/tests/conftest.py`).
 - Update `docs/PROGRESS.md` and `docs/DECISIONS.md` when milestones land or decisions change.

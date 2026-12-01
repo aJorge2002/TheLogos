@@ -10,6 +10,7 @@ Browser (React UI)  ──HTTP──▶  FastAPI (127.0.0.1:8000)
                                  ├── nous/       providers ──HTTP──▶ Ollama (127.0.0.1:11434)
                                  │                          └─▶ OpenAI-compatible (opt-in)
                                  ├── praxis/     tools → policy → approval → run → audit
+                                 ├── poiesis/    image engine (OpenVINO GenAI, GPU) · marketing kit
                                  └── mnemosyne/  SQLite: data/logos.db (+ audit log)
 ```
 
@@ -41,6 +42,10 @@ Browser (React UI)  ──HTTP──▶  FastAPI (127.0.0.1:8000)
 | `praxis/builtin.py` | Built-in tools: `current_time`, `list_directory`, `read_file`, `write_file`, `run_python`, `run_command` |
 | `praxis/execution.py` | Bounded execution for code tools (workspace, time limit, output cap, scrubbed environment) |
 | `praxis/safeguards.py` | Detects destructive or risky calls that must ask even when a tool is allowed |
+| `poiesis/engine.py` | `ImageEngine`: text-to-image, from reference, region edits; noise check; idle unload |
+| `poiesis/tools.py` | `generate_image`, `compose_marketing` |
+| `poiesis/brand.py` · `compose.py` | Brand kit; exact-text composition for eight platform formats |
+| `api/brand.py` | `/api/brand`, `/api/brand/fonts` |
 | `praxis/policy.py` | `Permissions` (stored in settings), allow/ask/deny decisions |
 | `praxis/approvals.py` | `ApprovalBroker`: pending approvals, timeouts, withdrawal |
 | `praxis/agent.py` | The agent loop for a conversation turn |
@@ -139,7 +144,7 @@ Additional stream events in conversations: `approval_required`, `approval_resolv
   Validated: names `^[A-Za-z0-9_-]{1,64}$`, object schemas, unique names, at most 64 tools.
 - Conversations run tools only through Praxis (above); `/api/chat` only reports them.
 
-### Data model (`data/logos.db`, schema v3 via `PRAGMA user_version`)
+### Data model (`data/logos.db`, schema v4 via `PRAGMA user_version`)
 
 - `conversations(id, title, provider, model, activity, created_at, updated_at)` —
   `activity` is a monotonic counter used for recency ordering (timestamps can tie on Windows).
@@ -150,8 +155,10 @@ Additional stream events in conversations: `approval_required`, `approval_resolv
 - Migrations run in order in a transaction; before migrating an existing database it is
   copied to `logos.v<N>-backup.db`. Fresh databases are created at v1 and migrated forward.
 - `settings(key, value JSON)` — preferences, and Praxis `permissions`.
-- `library_items(id, name, stored_name, kind, format, size_bytes, sha256 UNIQUE, profile JSON,
-  created_at)` — the Library catalogue; files live in `data/library`.
+- `library_items(id, name, stored_name, kind (dataset/document/image/font), format, size_bytes,
+  sha256 UNIQUE, profile JSON, origin (upload/generated), meta JSON, created_at)` — files in
+  `data/library`; `messages.attachments` references them.
+- Image models live in `data/models/<name>` with a compiled cache in `data/models/.cache`.
 
 WAL journaling, foreign keys on, a short-lived connection per operation.
 

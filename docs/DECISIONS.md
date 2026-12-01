@@ -2,6 +2,40 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Images and marketing — Poiesis (2026-12-01)
+
+- **Owner's approval of a four-step plan**: images everywhere → local engine → image creation
+  with reference images and editing → a marketing kit.
+- **Local engine: OpenVINO GenAI on the Intel Arc 140V** (`openvino-genai` 2026.5 +
+  `huggingface-hub` for the download). Ollama's image generation was Mac-only and has been
+  withdrawn; nothing else runs on this GPU as directly. OpenVINO telemetry explicitly opted out.
+- **Model: Juggernaut-XL v9, int8, pre-converted by OpenVINO (3.5 GB)** — SDXL-class (the fastest
+  family on integrated graphics), photorealistic, CreativeML OpenRAIL-M (commercial use of
+  outputs allowed with use-based restrictions). FLUX.1-schnell (Apache 2.0, 9 GB, slower here) kept
+  as a later option.
+- **Measured before building**: 512 px 9 s, 1024 px 35–47 s; a compiled-model cache cuts loading
+  from 50 s to ~7 s.
+- **Bugs found by measuring, worked around**: (1) the model's `trailing` timestep spacing gave pure
+  noise at 12/18/22/30/35/36 steps → switched to SDXL's standard `leading` automatically, plus a
+  noise check with one retry; (2) building inpainting from a shared image-to-image pipeline crashes
+  natively → all three pipelines are built from the inpainting pipeline; (3) region edits re-rendered
+  the whole image → the original is restored outside the edit area through a soft mask.
+- **One model in memory, unloaded after 10 idle minutes**; one generation at a time; Stop works
+  between steps (pipeline callback). Image generation and chat share the GPU.
+- **New risk level `create`**: adds something new to the Library and can never change, delete or
+  send anything — allowed by default and not escalated by the untrusted-content safeguard.
+- **Words are never generated.** Image models misspell; `compose_marketing` typesets headline,
+  subline and button with Pillow in the brand's fonts, with a 4.5:1 contrast fallback. The model
+  is told to keep words out of image prompts.
+- **Brand kit in settings** (`brand` key): colours, Windows or Library fonts, Library logo.
+- **Attachments are Library items**: anything attached in chat is uploaded to the Library first
+  and referenced by id. Vision-capable models (asked from Ollama, cached) receive the latest images
+  (downscaled to 1024 px); every model gets a note with each attachment's id and path.
+- **Images made by code are collected**: new PNG/JPG/WebP files in the workspace after
+  `run_python` / `run_command` are saved to the Library and shown in the chat.
+- **Schema v4** (backup first): library kinds image and font, origin + meta, message attachments.
+- **SVG and GIF are refused** (SVG can carry scripts; GIF animation is out of scope).
+
 ## The Library of Alexandria (2026-12-01)
 
 - **Owner's request: a Settings tab, "Library of Alexandria", holding everything uploaded.**

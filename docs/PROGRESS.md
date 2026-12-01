@@ -1,6 +1,29 @@
 # Progress
 
-## Current status: Library of Alexandria complete (2026-12-01)
+## Current status: Images and marketing complete (2026-12-01)
+
+**Verified accomplishments**
+- Images in the Library (PNG/JPG/WebP, fonts), attachments and drag-and-drop in chat, images shown
+  inline (uploads, charts from code, generated images), vision models receive images.
+- Local image generation on the GPU: from a description, from a reference image, editing a region.
+  Real-GPU test (opt-in `LOGOS_TEST_GPU=1`) passes: edits change only the edit area (outside: mean
+  pixel change < 0.5).
+- Marketing kit: brand settings tab; `compose_marketing` produces exact-size posts for eight formats
+  with exact text, brand fonts and colours, logo and a call-to-action button.
+- Live with `qwen3:8b` in the browser: "Make an Instagram post…" → `generate_image` (36 s, no text
+  in the prompt) → `compose_marketing` (0.3 s) → a finished 1080×1080 post with the exact headline,
+  subline and button; both steps allowed automatically and audited. A reference image attached in
+  chat was used via its library id by a model without vision (variation in 24 s).
+- Live migrations v3 → v4 with backup.
+- Automated tests: **backend 353 passed** (+1 GPU test passing on demand), **frontend 52 passed**.
+
+**Known limitations**: one image model (Juggernaut-XL); no dedicated inpainting model (edits are
+masked image-to-image); image creation pauses chat models on the shared GPU; local quality is below
+top cloud services; reference images guide composition, not exact product identity.
+
+**Next**: stage 4 — knowledge and RAG over the Library (needs: `sqlite-vec`, an embedding model).
+
+## Library of Alexandria complete (2026-12-01)
 
 **Verified accomplishments**
 - Settings → Library of Alexandria (and a sidebar shortcut): drag-and-drop or chosen uploads with

@@ -99,6 +99,20 @@ models to that service. The interface marks such models and providers as *extern
 Preferences (default model, system prompt, context sizes, temperature) are edited in the
 app under **Settings** and stored in SQLite.
 
+### Images and marketing
+
+- **Attach images** (paperclip or drag-and-drop) to any message — they are saved to the Library.
+  Models that can see images (`logos-engineer`, `mimo-v2.6`) look at them; others use them as references.
+- **Create images on this computer**: *"Create a photo of…"*, *"make a moodier version of this"*
+  (with an attached image), *"replace the top-left corner with…"*. About 20–60 seconds each on the
+  Intel Arc GPU; every image is saved to the Library with its prompt and settings.
+- **Finished marketing images**: set your brand once in **Settings → Brand** (colours, fonts,
+  logo), then ask *"Make an Instagram post for… with the headline …"*. The picture is generated,
+  then your exact words are typeset in your fonts — never misspelled. Sizes: Instagram post,
+  portrait and story, Facebook, LinkedIn, X, YouTube thumbnail, web banner.
+- The image model (Juggernaut-XL v9, 3.5 GB) lives in `data\models`. Its licence (CreativeML
+  OpenRAIL-M) allows commercial use of the images, with use-based restrictions.
+
 ### The Library of Alexandria
 
 Open **Settings → Library of Alexandria** (or the temple icon in the sidebar) to keep documents
