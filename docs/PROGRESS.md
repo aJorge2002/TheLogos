@@ -1,5 +1,25 @@
 # Progress
 
+## Web Studio: review of the built sites (2026-12-02)
+
+Every site in the websites folder was reviewed (copy, photos, page at desktop and 375 px) and fixed;
+each one's previous version is in its `versions/` folder and the fix is noted in its `site.json`.
+- **Found in the sites**: our lead research on the pages ("high-value projects", "Published email for
+  easy contact", "Our updated listing"); invented claims ("generations of roofing knowledge", "trained
+  electricians"); photos on the wrong cards (the model reordered its four image prompts: "Roof leak
+  repairs" showed pavers, "Lighting" showed a fan); a palm tree service with no palms and a random
+  accent (tree and pool trades were unmapped); on phones the header call button wrapped onto two
+  lines next to the call bar.
+- **Fixed in Web Studio**: research words are refused even when they are in the facts; "generations"
+  and "trained" count as invented; each service carries its own `image_prompt`; tree/arborist and
+  pool trades have themes; the header call button is hidden on phones (the call bar does its job);
+  with no email the phone is the main contact button.
+- **Phone previews were wrong**: headless Edge lays a 390 px window out at 518 px, so every
+  "mobile" preview was a cropped wider page. Now a 390 px frame, cropped.
+- **Three builds had failed** with `CL_OUT_OF_RESOURCES` making photos: the chat model was still
+  holding the shared graphics memory. Web Studio now unloads it before photos and retries a failed
+  photo once with both models unloaded.
+
 ## Hand-off ends the tool phase (2026-12-02)
 
 - After a successful `assign_work` the chat answers instead of polling (it used to run into the

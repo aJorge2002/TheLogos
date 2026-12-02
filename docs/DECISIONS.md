@@ -66,6 +66,15 @@ Each entry: decision — reason. Newest first within each group.
 - **No invented facts**: copy is rejected if it states years, awards, reviews, prices, licences,
   phone numbers, guarantees, rankings or operating details nobody gave. Unknown contacts become
   visible `[Add …]` placeholders and are listed as missing; JSON-LD carries only known facts.
+  Our lead research (listings, "high-value", a published email, search results) is refused even
+  when it sits in the prospect's facts: it is for the agency, never the customer (2026-12-02).
+- **Each photo is described with its service** (`hero_image_prompt`, `services[].image_prompt`), not
+  in a separate list: the model reordered the list and cards showed the wrong work (2026-12-02).
+- **Photos get the graphics memory**: before the photos Web Studio asks Ollama to unload its chat
+  model (`keep_alive: 0`), and a failed photo is tried once more with both models unloaded — the
+  Arc 140V shares memory between them (CL_OUT_OF_RESOURCES seen live, 2026-12-02).
+- **Phone previews are framed**: headless Edge will not lay out narrower than ~518 px, so the phone
+  preview renders the page in a 390 px iframe and crops to it.
 - **Sites are single self-contained files**: inline CSS, system fonts, local JPEGs (≤ 1600 px),
   data-URI favicon, no scripts, no external requests (served with a CSP that forbids them).
   Saved to `LOGOS_SITES_DIR` (default `Documents\Logos Websites`), one folder per business;

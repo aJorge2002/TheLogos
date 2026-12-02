@@ -294,3 +294,19 @@ def test_context_too_small_error():
 
     err = ContextTooSmall("too long")
     assert isinstance(err, ProviderError) and err.status_code == 413 and err.code == "context_too_small"
+
+
+async def test_ollama_release_unloads_the_model_and_ignores_failures():
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"done": True})
+
+    await OllamaProvider("http://127.0.0.1:11434", transport=httpx.MockTransport(handler)).release("qwen3:8b")
+    assert seen == [("/api/generate", {"model": "qwen3:8b", "keep_alive": 0})]
+
+    def down(request):
+        raise httpx.ConnectError("refused")
+
+    await OllamaProvider("http://127.0.0.1:11434", transport=httpx.MockTransport(down)).release("qwen3:8b")  # no error

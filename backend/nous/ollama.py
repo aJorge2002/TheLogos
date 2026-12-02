@@ -120,6 +120,15 @@ class OllamaProvider:
             raise InvalidUpstreamResponse(f"Invalid embedding response from {self.label}")
         return vectors
 
+    async def release(self, model: str) -> None:
+        """Let Ollama unload a model now (keep_alive 0), freeing its memory for something else,
+        such as the image model on the same graphics chip. Best effort: failures are ignored."""
+        try:
+            async with self._client(30.0) as client:
+                await client.post("/api/generate", json={"model": model, "keep_alive": 0})
+        except httpx.HTTPError:
+            pass
+
     async def list_models(self) -> list[ModelInfo]:
         try:
             async with self._client(10.0) as client:

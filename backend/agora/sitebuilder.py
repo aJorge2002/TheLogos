@@ -86,8 +86,9 @@ _TRADES: list[tuple[tuple[str, ...], str, str, str]] = [
     (("hvac", "heating", "cooling", "air con", "boiler", "furnace", "ventilation"), "premium", "cyan", "HVACBusiness"),
     (("electric", "spark", "electrician", "wiring", "ev charger"), "premium", "amber", "Electrician"),
     (("plumb", "drain", "pipe"), "premium", "cyan", "Plumber"),
+    (("pool",), "premium", "cyan", "HomeAndConstructionBusiness"),
     (("roof", "builder", "construction", "building", "joiner", "carpent", "decorat", "painter", "plaster"), "premium", "coral", "HomeAndConstructionBusiness"),
-    (("landscap", "gardener", "garden", "tree surgeon", "lawn"), "premium", "lime", "HomeAndConstructionBusiness"),
+    (("landscap", "gardener", "garden", "tree", "arborist", "lawn"), "premium", "lime", "HomeAndConstructionBusiness"),
     (("mechanic", "garage", "auto", "car ", "tyre", "tire", "mot "), "premium", "coral", "AutoRepair"),
     (("locksmith", "security", "alarm"), "premium", "violet", "Locksmith"),
     (("cleaning", "cleaner", "solar", "repair", "handyman", "it support", "computer"), "premium", "mint", "HomeAndConstructionBusiness"),
@@ -205,7 +206,7 @@ def render_site(
     primary_cta = _e(content.get("cta_primary") or "Get in touch")
     secondary_cta = _e(content.get("cta_secondary") or "Our services")
     header_cta = (
-        f'<a class="btn btn-primary btn-small" href="{_e(_tel(phone))}">Call {_e(phone)}</a>'
+        f'<a class="btn btn-primary btn-small header-call" href="{_e(_tel(phone))}">Call {_e(phone)}</a>'
         if phone
         else f'<a class="btn btn-primary btn-small" href="#contact">{primary_cta}</a>'
     )
@@ -237,7 +238,8 @@ def render_site(
     else:
         contact_rows.append(f'<p class="contact-line">Email: {_placeholder(EMAIL_PLACEHOLDER)}</p>')
     if phone:
-        contact_rows.append(f'<a class="btn btn-ghost" href="{_e(_tel(phone))}">Call {_e(phone)}</a>')
+        kind = "btn-ghost" if email else "btn-primary"  # with no email, calling is the main way in
+        contact_rows.append(f'<a class="btn {kind}" href="{_e(_tel(phone))}">Call {_e(phone)}</a>')
     else:
         contact_rows.append(f'<p class="contact-line">Phone: {_placeholder(PHONE_PLACEHOLDER)}</p>')
     where = _e(location) if location else _placeholder(ADDRESS_PLACEHOLDER)
@@ -393,6 +395,7 @@ nav a{{text-decoration:none;color:{t.muted};font-size:.95rem}}
 nav a:hover{{color:{t.text}}}
 .header-row .btn{{margin-left:auto}}
 @media (min-width:760px){{nav{{display:flex}}.header-row .btn{{margin-left:0}}}}
+@media (max-width:759px){{.header-call{{display:none}}}}
 .hero{{position:relative;min-height:min(88vh,760px);display:flex;align-items:flex-end;background:#222 center/cover no-repeat;color:#ffffff}}
 .hero-shade{{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.25) 0%,rgba(0,0,0,.55) 45%,rgba(0,0,0,.82) 100%)}}
 .hero-inner{{position:relative;padding:6rem 0 3.5rem}}

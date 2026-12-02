@@ -27,10 +27,14 @@ COPY = {
     "tagline": "Fresh bread, baked every morning",
     "hero_headline": "Bread worth getting up for",
     "hero_subheadline": "Loaves, pastries and cakes made by hand in small batches.",
+    "hero_image_prompt": "a bakery counter with fresh loaves in morning light",
     "services": [
-        {"title": "Daily bread", "description": "Sourdough and tin loaves baked each morning. Come early for the best choice."},
-        {"title": "Pastries", "description": "Buttery croissants and buns. A small treat with your coffee."},
-        {"title": "Celebration cakes", "description": "Cakes made to order for birthdays and gatherings. Tell us what you have in mind."},
+        {"title": "Daily bread", "description": "Sourdough and tin loaves baked each morning. Come early for the best choice.",
+         "image_prompt": "sourdough loaves cooling on a wooden rack"},
+        {"title": "Pastries", "description": "Buttery croissants and buns. A small treat with your coffee.",
+         "image_prompt": "golden croissants on a baking tray, close up"},
+        {"title": "Celebration cakes", "description": "Cakes made to order for birthdays and gatherings. Tell us what you have in mind.",
+         "image_prompt": "a simple decorated celebration cake on a stand"},
     ],
     "reasons": [
         {"title": "Made by hand", "text": "Everything is shaped and baked in our own kitchen."},
@@ -48,12 +52,6 @@ COPY = {
     "cta_secondary": "See what we bake",
     "seo_title": "Crumb & Co Bakery — fresh bread and cakes",
     "seo_description": "A neighbourhood bakery baking bread, pastries and celebration cakes by hand.",
-    "image_prompts": [
-        "a bakery counter with fresh loaves in morning light",
-        "sourdough loaves cooling on a wooden rack",
-        "golden croissants on a baking tray, close up",
-        "a simple decorated celebration cake on a stand",
-    ],
 }
 EMAIL = {
     "subject": "A website for Crumb & Co",
@@ -111,17 +109,24 @@ class SmartProvider(FakeProvider):
 class FakeEngine:
     installed = True
 
-    def __init__(self, delay=0.0, fail_at=None):
+    def __init__(self, delay=0.0, fail_at=None, fail_times=2):
         self.requests = []
         self.delay = delay
         self.fail_at = fail_at
+        self.fail_times = fail_times  # in a row (Web Studio retries a photo once)
+        self.unloads = 0
 
     def status(self):
         return {"installed": True}
 
+    def unload(self):
+        self.unloads += 1
+
     async def generate(self, request):
         if self.fail_at is not None and len(self.requests) == self.fail_at:
-            self.fail_at = None
+            self.fail_times -= 1
+            if self.fail_times <= 0:
+                self.fail_at = None
             raise RuntimeError("GPU out of memory")
         self.requests.append(request)
         if self.delay:
@@ -224,6 +229,11 @@ def test_theme_is_chosen_by_trade():
     assert choose_theme("electrician", "Bright Spark Electrical")[2] == "Electrician"
     assert choose_theme("accountant")[0] == "minimal"
     assert choose_theme("", "Zebra Things")[0] == "editorial"
+    # Seen live: these fell through to a random accent and a generic schema type.
+    assert choose_theme("Tree service", "Taku's Palm Tree Service")[2] == "HomeAndConstructionBusiness"
+    assert choose_theme("Pool service", "Aqua-Tec Pools")[2] == "HomeAndConstructionBusiness"
+    assert choose_theme("", "Street Food Kitchen")[2] == "Restaurant"  # "street" is not "tree"
+    assert choose_theme("dentist", "Palm Beach Dental")[2] == "Dentist"
 
 
 def page(**facts):
@@ -248,8 +258,12 @@ def test_page_uses_known_contacts():
     html = page(phone="0113 496 0000", email="hello@crumb.example", location="Leeds")
     assert 'href="tel:01134960000"' in html and 'href="mailto:hello@crumb.example"' in html
     assert "call-bar" in html
+    # On phones the call bar does the header button's job (seen live: the button wrapped onto two lines).
+    assert 'class="btn btn-primary btn-small header-call"' in html and ".header-call{display:none}" in html
     data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S).group(1))
     assert (data["telephone"], data["email"], data["address"]) == ("0113 496 0000", "hello@crumb.example", "Leeds")
+    # With no email, calling is the main way to get in touch.
+    assert '<a class="btn btn-primary" href="tel:01134960000">' in page(phone="0113 496 0000")
 
 
 def test_copy_validation_refuses_invented_facts():
@@ -262,7 +276,22 @@ def test_copy_validation_refuses_invented_facts():
     with pytest.raises(ValueError, match="tagline"):
         validate_copy({**COPY, "tagline": "Bread worth getting up for!"})
     with pytest.raises(ValueError, match="image prompt"):
-        validate_copy({**COPY, "image_prompts": ["hero", "installation", "maintenance", "repair"]})
+        validate_copy({**COPY, "services": [{**s, "image_prompt": "installation"} for s in COPY["services"]]})
+    with pytest.raises(ValueError, match="hero_image_prompt"):
+        validate_copy({k: v for k, v in COPY.items() if k != "hero_image_prompt"})
+    # Each photo is described with its own service, so photos follow the services (seen live: the model
+    # wrote the four prompts in another order, and "Roof leak repairs" got a photo of pavers).
+    assert validate_copy(COPY)["image_prompts"] == [COPY["hero_image_prompt"], *(s["image_prompt"] for s in COPY["services"])]
+    assert "image_prompt" not in validate_copy(COPY)["services"][0]
+    # Seen live: invented history and qualifications.
+    for bad in ("Built on generations of roofing knowledge.", "Trained electricians with a focus on safety."):
+        with pytest.raises(ValueError, match="facts nobody gave you"):
+            validate_copy({**COPY, "about": bad})
+    # Seen live: our research notes on the page. They are refused even when they are in the facts.
+    notes = "High-value work, published email and named president; listing updated October 22. No independent website."
+    for leak in ("Electrical services for high-value projects.", "Reach us through our published email.", "Our updated listing shows our commitment."):
+        with pytest.raises(ValueError, match="research notes"):
+            validate_copy({**COPY, "about": leak}, notes)
     with pytest.raises(ValueError, match="services"):
         validate_copy({**COPY, "services": COPY["services"][:2]})
     assert invented_facts("Fresh bread every morning") == []
@@ -303,6 +332,9 @@ def test_build_from_a_name_makes_a_site_and_hands_off_to_outreach(app, company, 
     assert len(app.state.images.requests) == 4
     assert app.state.images.requests[0].size == "banner"
     assert "bakery: daily bread" in app.state.images.requests[1].prompt and "website" not in app.state.images.requests[1].prompt
+    assert "sourdough loaves" in app.state.images.requests[1].prompt and "croissants" in app.state.images.requests[2].prompt
+    copy_prompt = next(p for p in provider.prompts if "You write the copy" in p)
+    assert "research notes" in copy_prompt and "what the business's name says" in copy_prompt
     assert "user interface" in app.state.images.requests[1].negative_prompt
     record = json.loads((folder / "site.json").read_text(encoding="utf-8"))
     assert record["theme"] == "editorial" and record["category"] == "bakery"
@@ -385,6 +417,22 @@ def test_an_interrupted_build_resumes_at_its_phase(app, company, provider, confi
     assert len(provider.prompts) == asked  # understanding and copy were not repeated
     assert len(app.state.images.requests) == 4  # 2 before, 2 after: finished photos were kept
     assert done["attempts"] == 2
+
+
+def test_a_failed_photo_is_tried_again_with_the_gpu_freed(app, company, provider):
+    # Seen live: CL_OUT_OF_RESOURCES while the chat model still held the shared graphics memory.
+    released = []
+
+    async def release(model):
+        released.append(model)
+
+    provider.release = release
+    app.state.images = FakeEngine(fail_at=1, fail_times=1)
+    order = company.build("Crumb & Co Bakery")
+    done = run(company, order["id"])
+    assert done["status"] == "done", done["error"]
+    assert len(app.state.images.requests) == 4 and app.state.images.unloads == 1
+    assert len(released) == 2  # before the photos, and again before the retry
 
 
 def test_rebuild_keeps_the_previous_version(app, company, config, client):
@@ -559,3 +607,13 @@ def test_assign_work_and_company_status_tools(app, company):
     builds = company.orders.list(department="web_studio")
     assert [o["prospect_name"] for o in builds] == ["Northside HVAC"] and builds[0]["parent_id"] == director["id"]
     assert "Web Studio: 1 queued" in anyio.run(company_status, {}, context)
+
+
+def test_phone_preview_frames_the_page_at_phone_width(tmp_path):
+    # Seen live: headless Edge lays a 390px window out at 518px, so the "mobile" preview was a
+    # cropped tablet view. The page is shown in a 390px frame instead.
+    from backend.agora.webstudio import phone_frame
+
+    page = tmp_path / "my site" / "index.html"
+    html = phone_frame(page, 390, 1800)
+    assert "width:390px" in html and "height:1800px" in html and 'src="file:///' in html and "my%20site" in html

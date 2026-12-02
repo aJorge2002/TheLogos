@@ -24,6 +24,7 @@ import sys
 import tempfile
 import time
 from datetime import datetime
+from html import escape as html_escape
 from pathlib import Path
 from typing import Any
 
@@ -53,16 +54,24 @@ DESIGN_QUERIES = (
 # Claims the copy must not make up (we know only the name, and maybe a town and contacts).
 _INVENTED = [
     (re.compile(r"\b(since|est\.?|established|founded)\s+(in\s+)?(19|20)\d{2}\b", re.I), "a founding year"),
-    (re.compile(r"\b\d+\+?\s+years?\b", re.I), "years in business"),
+    (re.compile(r"\b(\d+\+?\s+years?|generations)\b", re.I), "years in business"),
     (re.compile(r"\b(award|awards|award-winning|winner of)\b", re.I), "awards"),
     (re.compile(r"\b(testimonial|review|rated|stars?|★)\b", re.I), "reviews or ratings"),
     (re.compile(r"[$£€]\s?\d|\b\d+(\.\d\d)?\s?(dollars|pounds|euros)\b", re.I), "prices"),
-    (re.compile(r"\b(licen[cs]ed|certified|accredited|insured|registered|qualified)\b", re.I), "licences or certifications"),
+    (re.compile(r"\b(licen[cs]ed|certified|accredited|insured|registered|qualified|trained)\b", re.I), "licences or certifications"),
     (re.compile(r"\+?\d[\d\s().-]{7,}\d"), "a phone number"),
     (re.compile(r"\b(guarantee|guaranteed|24/7|same[- ]day|free (quote|estimate|delivery|consultation)s?)\b", re.I), "promises about service terms"),
     (re.compile(r"\b((free|home|local|same[- ]day|next[- ]day) delivery|delivery (service|area|options?|available)|offer delivery|we deliver|deliver(ed|s)? (to|right to|straight to) (you|your)|opening hours|open (daily|every|from|until)|family[- ](run|owned)|our (team|staff) of|permanent home|new location|locally[- ]sourced|local (ingredients|producers|suppliers|farms?)|organic|eco[- ]friendly|sustainab(le|ly|ility)|emergenc(y|ies)|call[- ]outs?|responds? (promptly|quickly|fast))\b", re.I), "details about how they operate"),
     (re.compile(r"(#1\b|\bnumber one\b|\bbest in (town|the area|the city|the region)\b|\b(market|industry)[- ]leading\b)", re.I), "rankings"),
 ]
+
+# What the agency found out while researching the lead: never something to tell the customer, even
+# when it is in the facts (seen live: "high-value projects", "our published email", "our updated listing").
+_RESEARCH = re.compile(
+    r"\b(listings?|high[- ](value|ticket)|published (e-?mail|phone|number)|verified (e-?mail|phone|listing)|"
+    r"independent website|no website|review footprint|search results?|director(y|ies)|licen[cs]e records?)\b",
+    re.I,
+)
 
 
 # --- validation of the model's answers ------------------------------------------------------------
@@ -97,6 +106,11 @@ def invented_facts(text: str, allowed: str = "") -> list[str]:
     return found
 
 
+def research_notes(text: str) -> list[str]:
+    """Words from our lead research that the copy repeats (refused, whatever the facts say)."""
+    return list(dict.fromkeys(m.group(0) for m in _RESEARCH.finditer(text)))[:4]
+
+
 def make_copy_validator(allowed: str = ""):
     """``validate_copy`` that accepts the claims the owner stated about this business."""
 
@@ -126,13 +140,16 @@ def validate_copy(data: dict[str, Any], allowed: str = "") -> dict[str, Any]:
     services = data.get("services")
     if not isinstance(services, list) or not 3 <= len(services) <= 4:
         raise ValueError("services must be a list of 3 or 4 items")
+    if not all(isinstance(s, dict) for s in services):
+        raise ValueError("each service needs a title, a description and an image_prompt")
     content["services"] = [
         {"title": _text(s.get("title"), "services.title", 60), "description": _text(s.get("description"), "services.description", 320)}
         for s in services
-        if isinstance(s, dict)
     ]
-    if len(content["services"]) != len(services):
-        raise ValueError("each service needs a title and a description")
+    # Each photo is described next to its own service, so the photos follow the services (seen live:
+    # four prompts in a separate list came in another order, and "Roof leak repairs" showed pavers).
+    prompts = [_text(data.get("hero_image_prompt"), "hero_image_prompt", 600)]
+    prompts += [_text(s.get("image_prompt"), "services.image_prompt", 600) for s in services]
     reasons = data.get("reasons")
     if not isinstance(reasons, list) or len(reasons) != 3:
         raise ValueError("reasons must be a list of exactly 3 items")
@@ -153,15 +170,19 @@ def validate_copy(data: dict[str, Any], allowed: str = "") -> dict[str, Any]:
     ]
     if len(content["faqs"]) != 3:
         raise ValueError("each FAQ needs a question and an answer")
-    prompts = data.get("image_prompts")
-    if not isinstance(prompts, list) or len(prompts) != 4 or not all(isinstance(p, str) and p.strip() for p in prompts):
-        raise ValueError("image_prompts must be a list of exactly 4 non-empty strings (hero, then one per service)")
-    content["image_prompts"] = [" ".join(p.split())[:600] for p in prompts]
+    content["image_prompts"] = prompts  # hero, then one per service in order
     if any(len(p.split()) < 6 for p in content["image_prompts"]):
         # Seen live: the model copied the template's labels ("hero", "installation").
         raise ValueError("each image prompt must be a full photographic description of 10-25 words, not a label")
 
     words = json.dumps({k: v for k, v in content.items() if k != "image_prompts"}, ensure_ascii=False)
+    leaked = research_notes(words)
+    if leaked:
+        raise ValueError(
+            "the copy repeats our research notes about the lead (" + ", ".join(f"'{w}'" for w in leaked) + "). Those are for "
+            "the agency, not the customer: rewrite every sentence that mentions listings, how valuable the work is, a "
+            "published email, websites or search results so it talks about the work and the customer instead"
+        )
     found = invented_facts(words, allowed)
     if found:
         raise ValueError(
@@ -197,7 +218,10 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
     if personality:
         known.append(f"Personality (write in this voice): {personality}")
     if facts:
-        known += ["You may use these facts the owner of the agency checked (and only these):", *[f"- {line.strip()}" for line in facts.splitlines() if line.strip()]]
+        known += [
+            "You may use these facts the owner of the agency checked (and only these):",
+            *[f"- {line.strip()}" for line in facts.splitlines() if line.strip()],
+        ]
     lines = [
         today_line(),
         "You write the copy for a one-page website that Web Studio (a small web-design agency) is building for a local business.",
@@ -216,6 +240,8 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         "- Write warmly and concretely for this trade; plain English, no hype.",
         "- NEVER invent facts beyond the ones listed above: no founding year or years in business, no awards, reviews, ratings or testimonials, no prices,",
         "  no licences/certifications/insurance claims, no phone numbers, no guarantees, no '24/7' or 'same-day', no rankings.",
+        "- The facts may include our research notes about the lead (listings, how valuable the job is, published emails, licence",
+        "  records, reviews' age, websites or search results). Those are for us: never mention them on the page.",
         "- Do not describe their history, team, premises, opening hours, delivery, ordering or booking methods: nobody told you.",
         "- Describe services this trade typically offers, without promising specifics.",
         "- The hero headline names a benefit for the customer (not 'Welcome to ...'); the tagline is different from it.",
@@ -223,19 +249,19 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         "- If the location is unknown, area_served is an empty string and you do not name a town anywhere.",
         "- FAQs: general questions about the work itself (what it involves, how to start). NOT about delivery, opening hours,",
         "  prices, booking, payment or location; answers stay general and invite them to get in touch.",
-        "- image_prompts: 4 photographic prompts (hero first, then one per service in order). Realistic photos of the work or",
-        "  the place, natural light, no people's faces in close-up, and NO text, signs, letters or logos in the image.",
+        "- Photos: hero_image_prompt for the top of the page, and each service's own image_prompt showing that service.",
+        "  Realistic photos of the work or the place, natural light, no people's faces in close-up, and NO text, signs, letters",
+        "  or logos in the image. They show what the business's name says it works on (palm trees for a palm tree service).",
         "",
         "Reply with JSON only, exactly these keys:",
         '{"business_name": "", "tagline": "<max 8 words>", "hero_headline": "<max 8 words>", "hero_subheadline": "<1 sentence>",',
-        ' "services": [{"title": "", "description": "<2 sentences>"}, ... 3 or 4 items],',
+        ' "hero_image_prompt": "<hero photo: 10-25 words describing the scene>",',
+        ' "services": [{"title": "", "description": "<2 sentences>", "image_prompt": "<photo of this service: 10-25 words>"}, ... 3 or 4 items],',
         ' "reasons": [{"title": "", "text": "<1 sentence>"}, ... exactly 3],',
         ' "about": "<one paragraph, 3-4 sentences, no invented facts>", "area_served": "",',
         ' "faqs": [{"question": "", "answer": ""}, ... exactly 3],',
         ' "cta_primary": "<2-4 words>", "cta_secondary": "<2-4 words>",',
-        ' "seo_title": "<max 60 characters>", "seo_description": "<max 155 characters>",',
-        ' "image_prompts": ["<hero photo: 10-25 words describing the scene>", "<photo for service 1: 10-25 words>",',
-        '   "<photo for service 2: 10-25 words>", "<photo for service 3: 10-25 words>"]}',
+        ' "seo_title": "<max 60 characters>", "seo_description": "<max 155 characters>"}',
     ]
     return "\n".join(lines)
 
@@ -327,13 +353,39 @@ def _screenshot(edge: str, page: Path, target: Path, width: int, height: int, ti
     return target.is_file() and target.stat().st_size > 0
 
 
+EDGE_MIN_WIDTH = 640  # seen live: headless Edge lays pages out at 518px however narrow its window
+
+
+def phone_frame(page: Path, width: int, height: int) -> str:
+    """A page showing ``page`` in a phone-width frame: the way to lay it out narrower than Edge allows."""
+    return (
+        '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#fff;overflow:hidden}'
+        f'iframe{{display:block;border:0;width:{width}px;height:{height}px}}</style></head>'
+        f'<body><iframe src="{html_escape(page.as_uri())}" scrolling="no"></iframe></body></html>'
+    )
+
+
+def _phone_screenshot(edge: str, page: Path, target: Path, width: int, height: int) -> bool:
+    from PIL import Image
+
+    with tempfile.TemporaryDirectory(prefix="logos-phone-", ignore_cleanup_errors=True) as tmp:
+        frame = Path(tmp) / "phone.html"
+        frame.write_text(phone_frame(page, width, height), encoding="utf-8")
+        if not _screenshot(edge, frame, target, max(width, EDGE_MIN_WIDTH), height):
+            return False
+    with Image.open(target) as shot:
+        phone = shot.crop((0, 0, width, height))
+    phone.save(target)
+    return True
+
+
 async def take_previews(edge_path: str | None, folder: Path) -> dict[str, str | None]:
     edge = find_edge(edge_path)
     if edge is None:
         return {"desktop": None, "mobile": None, "note": "Microsoft Edge was not found, so no preview images were made."}
     page = folder / "index.html"
     desktop = await anyio.to_thread.run_sync(_screenshot, edge, page, folder / "preview.png", 1440, 2200)
-    mobile = await anyio.to_thread.run_sync(_screenshot, edge, page, folder / "preview-mobile.png", 390, 1800)
+    mobile = await anyio.to_thread.run_sync(_phone_screenshot, edge, page, folder / "preview-mobile.png", 390, 1800)
     return {"desktop": "preview.png" if desktop else None, "mobile": "preview-mobile.png" if mobile else None}
 
 
@@ -449,19 +501,33 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
     engine = company.app.state.images
     photos: dict[str, str] = dict(order["result"].get("photos") or {})
     if engine is not None and getattr(engine, "installed", False):
-        from backend.poiesis.engine import ImageRequest
+        from backend.poiesis.engine import GenerationStopped, ImageRequest
 
+        released = False
         for i, slot in enumerate(PHOTO_SLOTS):
             if slot in photos and (folder / photos[slot]).is_file():
                 continue
+            if not released:
+                # The chat model and the image model share the graphics memory (seen live:
+                # CL_OUT_OF_RESOURCES with the copywriter's model still loaded).
+                await company.release_model(order["department"])
+                released = True
             company.progress(order, f"Photos {i + 1} of {len(PHOTO_SLOTS)}")
             subject = category if slot == "hero" else f"{category}: {content['services'][i - 1]['title'].lower()}"
             # Seen live: "a photograph for a website" makes the model paint a web page with fake text.
             prompt = f"Realistic photograph, {subject}. {content['image_prompts'][i]}. Natural light, high detail, real-world scene"
+            request = ImageRequest(prompt=prompt, negative_prompt=PHOTO_NEGATIVE, size="banner" if slot == "hero" else "landscape", quality="standard")
             try:
-                generated = await engine.generate(
-                    ImageRequest(prompt=prompt, negative_prompt=PHOTO_NEGATIVE, size="banner" if slot == "hero" else "landscape", quality="standard")
-                )
+                try:
+                    generated = await engine.generate(request)
+                except GenerationStopped:
+                    raise
+                except Exception as exc:  # once more, with the graphics memory freed
+                    log.warning("Photo %d failed (%s); freeing graphics memory and trying again", i + 1, exc)
+                    if hasattr(engine, "unload"):
+                        await anyio.to_thread.run_sync(engine.unload)
+                    await company.release_model(order["department"])
+                    generated = await engine.generate(request)
             except Exception as exc:
                 raise DepartmentError(f"Photo {i + 1} could not be made: {exc}") from None
             relative = f"images/{slot}.jpg"

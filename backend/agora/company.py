@@ -302,6 +302,20 @@ class Company:
         except ValueError as exc:
             raise DepartmentError(f"The model's answer was not usable twice in a row: {exc}") from None
 
+    async def release_model(self, department: str) -> None:
+        """Unload the department's chat model where the provider can (Ollama), so the image model
+        has the graphics memory. Best effort: the next question simply loads it again."""
+        try:
+            provider, model = await self._model(department)
+        except Exception:
+            return
+        release = getattr(provider, "release", None)
+        if release is not None:
+            try:
+                await release(model)
+            except Exception as exc:
+                log.info("Could not release %s: %s", model, exc)
+
     async def take_previews(self, folder: Any) -> dict[str, Any]:
         """Desktop and mobile screenshots of a site (headless Microsoft Edge)."""
         from backend.agora.webstudio import take_previews
