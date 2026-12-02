@@ -2,6 +2,20 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Context compaction (2026-12-01)
+
+- **Trim first, summarise only when needed, in the same chat** — the laptop's integrated GPU also
+  draws the screen, so a smaller context (16K) keeps the computer responsive; a summary call on
+  every reply would add the load back. A new linked chat was rejected: plans, approvals, workspace
+  and incognito chats are all keyed by conversation.
+- **Size is estimated, pessimistically** (characters ÷ 3.5, images 768) — Ollama's own counts are
+  unreliable with cached prefixes. Compact at 75% of the prompt budget, down to 50%.
+- **The summary runs at the chat's `num_ctx`** — any other value makes Ollama reload the model.
+- **Never fails a turn**: a failed or slow summary (90 s silent / 4 min total) falls back to leaving
+  the oldest messages out, with a notice. An oversized request is refused with a clear error.
+- **16K target, not 8K**: the tool definitions alone take ~4,300 tokens. Sending fewer tools per
+  turn (to make 8K usable) is deferred.
+
 ## Pasted lists and what the owner knows about a business (2026-12-01)
 
 - **Paste a list** (Prospects): a Markdown table (e.g. from ChatGPT), rows copied from a spreadsheet,

@@ -35,7 +35,11 @@ Guidance for anyone (human or AI agent) working on The Logos.
 - Secrets live only in the environment / git-ignored `.env`; never in code, SQLite, or API responses.
 - Typed API schemas use Pydantic models (`backend/schemas.py`); frontend mirrors them in `frontend/src/api/types.ts`.
 - Errors are JSON with `detail` and `status` fields (plus `code` for provider errors).
-- Chat replies stream as NDJSON events (`start`, `thinking`, `delta`, `done`, `error`).
+- Chat replies stream as NDJSON events (`start`, `thinking`, `delta`, `tool_call`, `approval_required`,
+  `approval_resolved`, `tool_result`, `assistant_message`, `notice`, `compacted`, `done`, `error`).
+- Every prompt is fitted to the context size it runs at (`nous/context.py`): older tool results are
+  shortened, then older messages are folded into a stored summary (`nous/compaction.py`, table
+  `context_summaries`). Stored messages are never changed by this.
 - Destructive operations (e.g. deleting a conversation) require explicit user confirmation in the UI.
 - Every model action goes through Praxis (registry → policy → approval → run → audit). Never add a
   tool that bypasses it; safeguards (`praxis/safeguards.py`) must keep asking even when a tool is allowed.

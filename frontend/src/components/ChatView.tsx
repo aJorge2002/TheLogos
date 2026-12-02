@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import type { Approval, Message } from "../api/types";
+import { Fragment } from "react";
+import type { Approval, Message, Summary } from "../api/types";
 import { LogosMark } from "./icons";
 import { MessageItem } from "./MessageItem";
+import { SummaryDivider } from "./SummaryDivider";
 
 interface Props {
   conversationId: number | null;
@@ -14,9 +16,11 @@ interface Props {
   onDecide?: (approval: Approval, approve: boolean, remember?: boolean) => void;
   /** An incognito chat: nothing in it is saved. */
   incognito?: boolean;
+  /** Where earlier messages were condensed for the model. */
+  summaries?: Summary[];
 }
 
-export function ChatView({ conversationId, messages, loading, live = false, approvals, deciding, onDecide, incognito = false }: Props) {
+export function ChatView({ conversationId, messages, loading, live = false, approvals, deciding, onDecide, incognito = false, summaries = [] }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
@@ -35,6 +39,17 @@ export function ChatView({ conversationId, messages, loading, live = false, appr
     });
     return { visible, results, continued };
   }, [messages]);
+
+  // Each divider goes after the last visible message it covers (tool results are not shown).
+  const dividers = useMemo(() => {
+    const after = new Map<number, Summary[]>();
+    for (const summary of summaries) {
+      const covered = visible.filter((m) => m.id <= summary.through_message_id);
+      const anchor = covered[covered.length - 1];
+      if (anchor) after.set(anchor.id, [...(after.get(anchor.id) ?? []), summary]);
+    }
+    return after;
+  }, [summaries, visible]);
 
   // Follow the stream while the reader is at the bottom; leave them alone if they scrolled up.
   useLayoutEffect(() => {
@@ -73,16 +88,18 @@ export function ChatView({ conversationId, messages, loading, live = false, appr
       ) : (
         <div className="mx-auto max-w-3xl space-y-7 px-4 py-8 sm:px-6" role="log" aria-live="polite">
           {visible.map((m) => (
-            <MessageItem
-              key={m.id}
-              message={m}
-              toolResults={results}
-              approvals={approvals}
-              deciding={deciding}
-              onDecide={onDecide}
-              live={live}
-              continued={continued.has(m.id)}
-            />
+            <Fragment key={m.id}>
+              <MessageItem
+                message={m}
+                toolResults={results}
+                approvals={approvals}
+                deciding={deciding}
+                onDecide={onDecide}
+                live={live}
+                continued={continued.has(m.id)}
+              />
+              {dividers.get(m.id)?.map((summary) => <SummaryDivider key={`summary-${summary.id}`} summary={summary} />)}
+            </Fragment>
           ))}
         </div>
       )}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
-import type { Approval, Attachment, Conversation, IncognitoSession, Message, ModelInfo } from "../api/types";
+import type { Approval, Attachment, Conversation, IncognitoSession, Message, ModelInfo, Summary } from "../api/types";
 
 type MessageMap = Record<number, Message[]>;
 
@@ -32,6 +32,7 @@ export function useChat() {
   const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
   const [activeId, setActiveId] = useState<number | null>(null);
   const [messages, setMessages] = useState<MessageMap>({});
+  const [summaries, setSummaries] = useState<Record<number, Summary[]>>({});
   const [loadingId, setLoadingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -114,6 +115,7 @@ export function useChat() {
     try {
       const detail = await api.conversation(id);
       setMessages((prev) => ({ ...prev, [id]: detail.messages }));
+      setSummaries((prev) => ({ ...prev, [id]: detail.summaries ?? [] }));
     } catch (e) {
       setError(errorText(e));
       if (e instanceof ApiError && e.status === 404) {
@@ -285,6 +287,9 @@ export function useChat() {
             case "notice":
               setNotice(event.text);
               break;
+            case "compacted":
+              setSummaries((prev) => ({ ...prev, [cid]: [...(prev[cid] ?? []), event.summary] }));
+              break;
             case "done": {
               flush();
               const final = event.message;
@@ -361,6 +366,8 @@ export function useChat() {
     incognitoId: incognito && incognito.conversation.id === activeId ? incognito.id : null,
     startIncognito,
     messages: activeId !== null ? (messages[activeId] ?? []) : [],
+    /** Where earlier messages of the open chat were condensed for the model. */
+    summaries: activeId !== null ? (summaries[activeId] ?? []) : [],
     loading: loadingId !== null && loadingId === activeId,
     error,
     setError,

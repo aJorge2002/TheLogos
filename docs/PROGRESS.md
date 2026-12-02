@@ -1,5 +1,16 @@
 # Progress
 
+## Context compaction (2026-12-01)
+
+- Chats, plan steps and department workers fit every prompt to the context size they run at
+  (the setting, else the model's own `num_ctx` from Ollama): old tool results become excerpts, and
+  a long chat folds older messages into a summary written by the same model (same `num_ctx`, no
+  thinking). The latest request and the current turn are always sent whole.
+- Schema v10: `context_summaries`. New `compacted` event; the chat shows "Earlier messages condensed
+  for the model" with the summary behind Show summary.
+- Aimed at running at **16K instead of 32K** on the Arc 140V (shared graphics memory, sluggish
+  desktop while generating). Not yet verified live with a real model.
+
 ## Current status: Agora C–D — the company: departments, Web Studio, Outreach (2026-12-01)
 
 **Verified accomplishments** (live on a throwaway copy: copied database for knowledge, temporary

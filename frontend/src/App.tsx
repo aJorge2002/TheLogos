@@ -353,6 +353,7 @@ export default function App() {
             incognito={incognitoId !== null}
             conversationId={chat.activeId}
             messages={chat.messages}
+            summaries={chat.summaries}
             loading={chat.loading}
             live={
               chat.streamingId !== null && chat.streamingId === chat.activeId

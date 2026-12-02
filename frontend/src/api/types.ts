@@ -92,8 +92,22 @@ export interface Attachment {
   format: string;
 }
 
+/** Older messages condensed for the model when a chat outgrew its context. */
+export interface Summary {
+  id: number;
+  conversation_id: number;
+  /** Every message with an id up to this one is covered by the summary. */
+  through_message_id: number;
+  content: string;
+  folded_count: number;
+  provider: string | null;
+  model: string | null;
+  created_at: string;
+}
+
 export interface ConversationDetail extends Conversation {
   messages: Message[];
+  summaries?: Summary[];
 }
 
 export interface ModelInfo {
@@ -238,6 +252,7 @@ export type StreamEvent =
   | { type: "tool_result"; tool_call_id: string; tool: string; status: "ok" | "error" | "denied"; message: Message }
   | { type: "assistant_message"; message: Message }
   | { type: "notice"; text: string }
+  | { type: "compacted"; summary: Summary }
   | {
       type: "done";
       message: Message | null;
