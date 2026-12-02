@@ -190,7 +190,25 @@ def build_context(
         if not latest:  # nothing before the latest request is left to drop
             break
         window = _drop_leading_tools(window[1:])
-    return _render(window, system_prompt, summary)
+    return _render(_fit_newest_result(window, system_prompt, summary, budget), system_prompt, summary)
+
+
+def _fit_newest_result(
+    window: list[dict[str, Any]], system_prompt: str, summary: dict[str, Any] | None, budget: int
+) -> list[dict[str, Any]]:
+    """Last resort when the current turn alone is too big: keep as much of the newest tool result
+    as still fits, rather than let the model cut the front of the prompt (the request)."""
+    over = estimate_messages(_render(window, system_prompt, summary)) - budget
+    tools = [i for i, m in enumerate(window) if m["role"] == "tool"]
+    if over <= 0 or not tools:
+        return window
+    newest = tools[-1]
+    content = window[newest]["content"]
+    keep = max(EXCERPT_CHARS, len(content) - math.ceil((over + 20) * CHARS_PER_TOKEN))
+    if keep >= len(content):
+        return window
+    shortened = content[:keep] + f"\n[… {len(content) - keep:,} characters shortened for the model]"
+    return [*window[:newest], {**window[newest], "content": shortened}, *window[newest + 1 :]]
 
 
 def plan_fold(
@@ -207,6 +225,8 @@ def plan_fold(
     when COUNT_BATCH messages have left the count window. Folds the fewest messages that bring
     the rest under TARGET of the budget and within ``max_messages``; never splits a tool call
     from its result, never folds the latest request or anything after it."""
+    if budget < LOW_BUDGET:
+        return None  # the tools fill the context: folding gains nothing (the owner is told instead)
     usable = _after_summary(history, summary)
     latest = _latest_user(usable)
     if not latest:

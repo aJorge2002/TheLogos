@@ -173,3 +173,23 @@ def test_long_turn_keeps_latest_request_despite_count_cap():
     ctx = build_context(hist, system_prompt="s", max_messages=20, budget=100_000)
     assert ChatMessage("user", "REQUEST") in ctx
     assert ctx[1] == ChatMessage("user", "REQUEST")  # older messages give way to the cap
+
+
+def test_huge_current_turn_still_fits_by_shortening_the_newest_result():
+    # Final review: at 8K, 8 results of 24K chars overflowed because the newest was always whole.
+    hist = [msg(1, "user", "big task")]
+    for i in range(8):
+        hist += [call(2 + 2 * i, f"c{i}"), result(3 + 2 * i, f"c{i}")]
+    budget = 4647
+    ctx = build_context(hist, system_prompt="S", max_messages=200, budget=budget)
+    assert estimate_messages(ctx) <= budget
+    assert ctx[1] == ChatMessage("user", "big task")
+    assert len([m for m in ctx if m.role == "tool"]) == 8
+    newest = [m for m in ctx if m.role == "tool"][-1].content
+    assert "shortened for the model" in newest and len(newest) > 1200  # it keeps as much as fits
+
+
+def test_plan_fold_skips_when_budget_is_unworkable():
+    # Final review: with the tools filling the context, folding gains nothing and ran on every reply.
+    assert plan_fold(chat(3), system_prompt="", max_messages=20, summary=None, budget=-1228) is None
+    assert plan_fold(chat(41, size=1000), system_prompt="", max_messages=200, summary=None, budget=900) is None

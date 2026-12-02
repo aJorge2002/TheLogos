@@ -272,3 +272,16 @@ async def test_summary_sends_the_same_num_ctx_as_the_chat(tmp_path):
         events.append(json.loads(line))
     assert "compacted" in types(events)
     assert {c["options"].num_ctx for c in provider.calls} == {None}  # no reload between summary and reply
+
+
+async def test_unworkable_budget_never_compacts_or_refuses(tmp_path):
+    # Final review: no setting, no model num_ctx → 4096 with the tools → negative budget.
+    store, cid, assistant = seed(tmp_path, last="w" * 6000)
+    runtime = ToolRuntime(tools=default_tools(), permissions=Permissions(), broker=ApprovalBroker(timeout_s=5))
+    provider = FakeProvider()
+    provider.script = [{"chunks": ["Answer"]}]
+    events = await run(store, cid, assistant, provider, ctx=2048, runtime=runtime)
+    assert "compacted" not in types(events)
+    assert all(e.get("text") != CONDENSING for e in events)
+    assert events[-1]["type"] == "done"
+    assert len(provider.calls) == 1

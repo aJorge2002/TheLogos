@@ -165,8 +165,7 @@ def _check_request_fits(history: list[dict[str, Any]], budget: int, ctx: int) ->
     if latest is None:
         return
     size = estimate_messages(build_context([latest], system_prompt="", max_messages=1))
-    # Below LOW_BUDGET the notice already explains; refusing would refuse every message.
-    if size > max(budget, LOW_BUDGET):
+    if size > budget:
         raise ContextTooSmall(
             f"This message is too long for the current context size ({ctx} tokens). "
             "Attach it as a file instead, or raise the context size."
@@ -241,7 +240,7 @@ async def run_turn(
                 if budget < LOW_BUDGET and not warned_low:
                     warned_low = True
                     yield _line({"type": "notice", "text": f"Context size {ctx} is too small for the tools and memories; raise it in Settings."})
-                if step == 0:
+                if step == 0 and budget >= LOW_BUDGET:  # below it, the notice explains instead
                     _check_request_fits(history, budget, ctx)
                 summary = store.latest_summary(conversation_id)
                 plan = plan_fold(history, system_prompt=system_prompt, max_messages=max_messages, summary=summary, budget=budget)
