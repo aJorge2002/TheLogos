@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Iterable
+from dataclasses import dataclass
+from typing import Any, Iterable, Literal
 
 from backend.nous.base import ChatMessage, ToolCall, ToolSpec
 
@@ -89,14 +90,137 @@ def _answered_calls_only(messages: list[dict[str, Any]]) -> list[dict[str, Any]]
     return cleaned
 
 
-def build_context(
-    history: Iterable[dict[str, Any]], *, system_prompt: str, max_messages: int
-) -> list[ChatMessage]:
-    usable = _answered_calls_only([m for m in history if _usable(m)])
-    window = usable[-max_messages:] if max_messages > 0 else []
+SUMMARY_PREFIX = "Summary of earlier conversation (messages before this point are not shown to you):"
+EXCERPT_CHARS = 1200
+# Room kept for the summary that will replace folded messages (~400 words).
+SUMMARY_ALLOWANCE = 700
+COUNT_BATCH = 10  # fold by count only once this many messages have left the window
+
+
+def shrink_tool_result(content: str) -> str:
+    """An excerpt of an older tool result; the full result stays in the chat."""
+    if len(content) <= EXCERPT_CHARS:
+        return content
+    return content[:EXCERPT_CHARS] + f"\n[… {len(content) - EXCERPT_CHARS:,} characters shortened for the model]"
+
+
+@dataclass(frozen=True)
+class FoldPlan:
+    """Older messages to fold into the summary, and why."""
+
+    fold: list[dict[str, Any]]
+    reason: Literal["size", "count"]
+
+
+def _drop_leading_tools(window: list[dict[str, Any]]) -> list[dict[str, Any]]:
     # Never open the window in the middle of a tool exchange: a tool result without the
     # call that produced it is meaningless (and rejected by OpenAI-compatible APIs).
-    while window and window[0]["role"] == "tool":
-        window.pop(0)
+    start = 0
+    while start < len(window) and window[start]["role"] == "tool":
+        start += 1
+    return window[start:]
+
+
+def _after_summary(history: Iterable[dict[str, Any]], summary: dict[str, Any] | None) -> list[dict[str, Any]]:
+    usable = _answered_calls_only([m for m in history if _usable(m)])
+    if summary is None:
+        return usable
+    through = summary["through_message_id"]
+    return [m for m in usable if (m.get("id") or 0) > through]
+
+
+def _latest_user(messages: list[dict[str, Any]]) -> int | None:
+    for index in range(len(messages) - 1, -1, -1):
+        if messages[index]["role"] == "user":
+            return index
+    return None
+
+
+def _shrunk(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every tool result but the newest becomes an excerpt (stage 1: no model call)."""
+    tools = [i for i, m in enumerate(messages) if m["role"] == "tool"]
+    if len(tools) < 2:
+        return messages
+    newest = tools[-1]
+    return [
+        {**m, "content": shrink_tool_result(m["content"])} if m["role"] == "tool" and i != newest else m
+        for i, m in enumerate(messages)
+    ]
+
+
+def _render(messages: list[dict[str, Any]], system_prompt: str, summary: dict[str, Any] | None) -> list[ChatMessage]:
+    head = []
     prompt = system_prompt.strip()
-    return ([ChatMessage("system", prompt)] if prompt else []) + [_to_chat(m) for m in window]
+    if prompt:
+        head.append(ChatMessage("system", prompt))
+    if summary is not None:
+        head.append(ChatMessage("system", f"{SUMMARY_PREFIX}\n\n{summary['content']}"))
+    return head + [_to_chat(m) for m in messages]
+
+
+def build_context(
+    history: Iterable[dict[str, Any]],
+    *,
+    system_prompt: str,
+    max_messages: int,
+    summary: dict[str, Any] | None = None,
+    budget: int | None = None,
+) -> list[ChatMessage]:
+    """What is sent to the model: the system prompt, the summary of folded messages (if any),
+    and the most recent messages. With a ``budget`` (tokens) older tool results are shortened,
+    then the oldest messages before the latest request are left out until the prompt fits."""
+    usable = _after_summary(history, summary)
+    window = _drop_leading_tools(usable[-max_messages:] if max_messages > 0 else [])
+    if budget is None:
+        return _render(window, system_prompt, summary)
+
+    window = _shrunk(window)
+    while estimate_messages(_render(window, system_prompt, summary)) > budget:
+        latest = _latest_user(window)
+        if not latest:  # nothing before the latest request is left to drop
+            break
+        window = _drop_leading_tools(window[1:])
+    return _render(window, system_prompt, summary)
+
+
+def plan_fold(
+    history: Iterable[dict[str, Any]],
+    *,
+    system_prompt: str,
+    max_messages: int,
+    summary: dict[str, Any] | None,
+    budget: int,
+) -> FoldPlan | None:
+    """Which older messages to fold into a new summary, or None when the context is fine.
+
+    Folds when the prompt (after shortening old tool results) passes TRIGGER of the budget, or
+    when COUNT_BATCH messages have left the count window. Folds the fewest messages that bring
+    the rest under TARGET of the budget and within ``max_messages``; never splits a tool call
+    from its result, never folds the latest request or anything after it."""
+    usable = _after_summary(history, summary)
+    latest = _latest_user(usable)
+    if not latest:
+        return None
+
+    window = _drop_leading_tools(usable[-max_messages:] if max_messages > 0 else [])
+    size = estimate_messages(_render(_shrunk(window), system_prompt, summary))
+    outside = max(0, min(latest, len(usable) - max_messages))
+    if size > TRIGGER * budget:
+        reason: Literal["size", "count"] = "size"
+    elif outside >= COUNT_BATCH:
+        reason = "count"
+    else:
+        return None
+
+    placeholder = {"content": "x" * int(SUMMARY_ALLOWANCE * CHARS_PER_TOKEN)}
+    cut = latest  # fold everything before the latest request if nothing smaller is enough
+    for k in range(1, latest + 1):
+        if usable[k]["role"] == "tool":
+            continue  # the cut would separate a call from its result
+        rest = usable[k:]
+        if len(rest) <= max_messages and (
+            estimate_messages(_render(_shrunk(rest), system_prompt, placeholder)) <= TARGET * budget
+        ):
+            cut = k
+            break
+    return FoldPlan(fold=usable[:cut], reason=reason)
