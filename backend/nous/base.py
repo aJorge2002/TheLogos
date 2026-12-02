@@ -76,6 +76,7 @@ class ModelInfo:
 class GenerationOptions:
     temperature: float | None = None
     num_ctx: int | None = None
+    think: bool | None = None  # None: the model's default; False: no reasoning trace
 
 
 @dataclass(frozen=True)
@@ -121,6 +122,13 @@ class InvalidUpstreamResponse(ProviderError):
 class ToolsNotSupported(ProviderError):
     status_code = 400
     code = "tools_unsupported"
+
+
+class ContextTooSmall(ProviderError):
+    """The request cannot fit the context size the model runs at."""
+
+    status_code = 413
+    code = "context_too_small"
 
 
 def parse_tool_arguments(raw: Any, label: str) -> dict[str, Any]:

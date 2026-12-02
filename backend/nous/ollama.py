@@ -59,7 +59,7 @@ class OllamaProvider:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self._transport = transport
-        self._capabilities: dict[str, set[str]] = {}
+        self._shown: dict[str, dict] = {}  # /api/show per model
 
     @property
     def local(self) -> bool:
@@ -72,18 +72,39 @@ class OllamaProvider:
             timeout=httpx.Timeout(read_timeout, connect=5.0),
         )
 
-    async def capabilities(self, model: str) -> set[str]:
-        """Ask Ollama what a model supports (vision, tools, thinking…). Cached per model."""
-        if model in self._capabilities:
-            return self._capabilities[model]
+    async def _show(self, model: str) -> dict | None:
+        """Ollama's description of a model. Cached per model; a failure is not cached."""
+        if model in self._shown:
+            return self._shown[model]
         try:
             async with self._client(10.0) as client:
                 response = await client.post("/api/show", json={"model": model})
-            found = set(response.json().get("capabilities") or []) if response.status_code == 200 else set()
+            if response.status_code != 200:
+                return None
+            body = response.json()
         except (httpx.HTTPError, ValueError):
-            return set()  # unknown — not cached, so it is asked again next time
-        self._capabilities[model] = found
-        return found
+            return None
+        if not isinstance(body, dict):
+            return None
+        self._shown[model] = body
+        return body
+
+    async def capabilities(self, model: str) -> set[str]:
+        """Ask Ollama what a model supports (vision, tools, thinking…)."""
+        body = await self._show(model)
+        return set(body.get("capabilities") or []) if body else set()
+
+    async def context_length(self, model: str) -> int | None:
+        """The context size the model runs at by default (its ``num_ctx`` parameter), if set."""
+        body = await self._show(model)
+        parameters = body.get("parameters") if body else None
+        if not isinstance(parameters, str):
+            return None
+        for line in parameters.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[0] == "num_ctx" and parts[1].isdigit():
+                return int(parts[1])
+        return None
 
     async def embed(self, model: str, texts: list[str]) -> list[list[float]]:
         """Embeddings for texts (one vector each), from a local embedding model."""
@@ -153,6 +174,8 @@ class OllamaProvider:
             model_options["num_ctx"] = options.num_ctx
         if model_options:
             payload["options"] = model_options
+        if options.think is not None:
+            payload["think"] = options.think
 
         try:
             async with self._client(self.timeout) as client:

@@ -34,6 +34,7 @@ class FakeProvider:
         self.stream_error = stream_error
         self.tool_calls = []
         self.capability_set = set()
+        self.ctx = None  # what context_length reports (None: the model sets none)
         self.calls = []
         self.closed = 0
 
@@ -43,6 +44,9 @@ class FakeProvider:
 
     async def capabilities(self, model):
         return self.capability_set
+
+    async def context_length(self, model):
+        return self.ctx
 
     async def list_models(self):
         if self.list_error:

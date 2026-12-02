@@ -6,6 +6,7 @@ OpenAI-compatible endpoint), streaming, error mapping and context management.
 
 from backend.nous.base import (
     ChatMessage,
+    ContextTooSmall,
     GenerationOptions,
     InvalidUpstreamResponse,
     ModelInfo,
@@ -26,6 +27,7 @@ from backend.nous.registry import ProviderRegistry
 
 __all__ = [
     "ChatMessage",
+    "ContextTooSmall",
     "GenerationOptions",
     "InvalidUpstreamResponse",
     "ModelInfo",

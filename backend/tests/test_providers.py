@@ -235,3 +235,62 @@ def test_build_context_applies_system_prompt_and_window():
 def test_build_context_without_system_prompt():
     history = [{"role": "user", "content": "only", "status": "complete"}]
     assert build_context(history, system_prompt="  ", max_messages=10) == [ChatMessage("user", "only")]
+
+
+# --- compaction support: thinking off, the model's own context size --------------------------
+
+
+def _stream_ok(seen):
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, text=json.dumps({"message": {"content": "hi"}, "done": True}) + "\n")
+    return handler
+
+
+async def test_ollama_sends_think_false():
+    seen = []
+    await collect(ollama(_stream_ok(seen)), options=GenerationOptions(think=False))
+    assert seen[0]["think"] is False
+
+
+async def test_ollama_omits_think_by_default():
+    seen = []
+    await collect(ollama(_stream_ok(seen)))
+    assert "think" not in seen[0]
+
+
+async def test_ollama_context_length_from_parameters():
+    requests = []
+
+    def handler(request):
+        requests.append(request.url.path)
+        return httpx.Response(200, json={"parameters": "num_ctx 32768\ntemperature 0.6", "capabilities": ["tools"]})
+
+    provider = ollama(handler)
+    assert await provider.context_length("m") == 32768
+    assert await provider.capabilities("m") == {"tools"}
+    assert requests == ["/api/show"]  # one request serves both
+
+
+async def test_ollama_context_length_absent_is_none():
+    provider = ollama(lambda r: httpx.Response(200, json={"capabilities": ["tools"]}))
+    assert await provider.context_length("m") is None
+
+
+async def test_ollama_context_length_error_is_none_and_not_cached():
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(200, json={"parameters": "num_ctx 8192"}) if len(calls) > 1 else httpx.Response(500)
+
+    provider = ollama(handler)
+    assert await provider.context_length("m") is None
+    assert await provider.context_length("m") == 8192
+
+
+def test_context_too_small_error():
+    from backend.nous import ContextTooSmall
+
+    err = ContextTooSmall("too long")
+    assert isinstance(err, ProviderError) and err.status_code == 413 and err.code == "context_too_small"
