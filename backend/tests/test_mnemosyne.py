@@ -178,3 +178,36 @@ def test_foreign_keys_enforced_at_sql_level(db_path, store):
             (999, "user", "x", "complete", "t"),
         )
     conn.close()
+
+
+# --- context summaries (v10) -------------------------------------------------------------------
+
+
+def test_summaries_roundtrip_and_latest(store):
+    conv = store.create_conversation()
+    assert store.latest_summary(conv["id"]) is None
+    first = store.add_summary(conv["id"], through_message_id=4, content="one", folded_count=4, provider="ollama", model="m")
+    second = store.add_summary(conv["id"], through_message_id=9, content="two", folded_count=5, provider="ollama", model="m")
+    assert first["content"] == "one" and first["conversation_id"] == conv["id"] and first["created_at"]
+    assert store.latest_summary(conv["id"]) == second
+    assert [s["through_message_id"] for s in store.list_summaries(conv["id"])] == [4, 9]
+
+
+def test_summaries_cascade_with_conversation(store):
+    conv = store.create_conversation()
+    store.add_summary(conv["id"], through_message_id=1, content="s", folded_count=1, provider=None, model=None)
+    store.delete_conversation(conv["id"])
+    assert store.list_summaries(conv["id"]) == []
+
+
+def test_migration_v9_to_v10(db_path):
+    Mnemosyne(db_path)
+    conn = sqlite3.connect(db_path)
+    conn.execute("DROP TABLE context_summaries")
+    conn.execute("PRAGMA user_version = 9")
+    conn.commit()
+    conn.close()
+    store = Mnemosyne(db_path)
+    assert store.stats()["schema_version"] == 10
+    conv = store.create_conversation()
+    assert store.add_summary(conv["id"], through_message_id=1, content="s", folded_count=1, provider=None, model=None)

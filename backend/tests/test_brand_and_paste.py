@@ -22,7 +22,7 @@ TABLE = """| # | Company | Area | Phone |
 
 def test_schema_has_brand_fields(tmp_path):
     store = Mnemosyne(tmp_path / "logos.db")
-    assert SCHEMA_VERSION == 9
+    assert SCHEMA_VERSION >= 9
     with store._connect() as conn:
         columns = {r[1] for r in conn.execute("PRAGMA table_info(prospects)")}
     assert {"brand_colors", "personality", "facts"} <= columns

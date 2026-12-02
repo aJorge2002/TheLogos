@@ -132,3 +132,12 @@ def test_leftovers_from_a_crash_are_deleted_at_startup(config, tmp_path):
 def test_unknown_sessions_are_not_found(client):
     assert client.post("/api/incognito/nope/messages", json={"content": "hi"}).status_code == 404
     assert client.get("/api/incognito/nope/library/1/file").status_code == 404
+
+
+def test_incognito_summary_stays_in_throwaway_store(client, app):
+    session = start(client)
+    held = app.state.incognito.get(session["id"])
+    held.store.add_summary(session["conversation"]["id"], through_message_id=1, content="secret summary", folded_count=1, provider=None, model=None)
+    assert held.store.latest_summary(session["conversation"]["id"])["content"] == "secret summary"
+    with app.state.store._connect() as conn:  # nothing reached the real database
+        assert conn.execute("SELECT COUNT(*) FROM context_summaries").fetchone()[0] == 0

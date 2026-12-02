@@ -93,8 +93,22 @@ class MessageOut(BaseModel):
     created_at: str
 
 
+class SummaryOut(BaseModel):
+    """Older messages condensed for the model (compaction)."""
+
+    id: int
+    conversation_id: int
+    through_message_id: int
+    content: str
+    folded_count: int
+    provider: str | None
+    model: str | None
+    created_at: str
+
+
 class ConversationDetail(ConversationOut):
     messages: list[MessageOut]
+    summaries: list[SummaryOut] = []
 
 
 class ConversationCreate(BaseModel):

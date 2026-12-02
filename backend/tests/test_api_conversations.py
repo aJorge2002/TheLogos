@@ -74,3 +74,17 @@ def test_conversations_survive_application_restart(config):
             ("user", "Remember me"),
             ("assistant", "Hello World"),
         ]
+
+
+def test_conversation_detail_includes_summaries(client, app):
+    conv = client.post("/api/conversations").json()
+    message = app.state.store.add_message(conv["id"], "user", "hello")
+    app.state.store.add_summary(conv["id"], through_message_id=message["id"], content="Goal: hello", folded_count=1, provider="ollama", model="m")
+    body = client.get(f"/api/conversations/{conv['id']}").json()
+    assert body["summaries"][0]["through_message_id"] == message["id"]
+    assert body["summaries"][0]["content"] == "Goal: hello"
+
+
+def test_conversation_detail_without_summaries(client):
+    conv = client.post("/api/conversations").json()
+    assert client.get(f"/api/conversations/{conv['id']}").json()["summaries"] == []

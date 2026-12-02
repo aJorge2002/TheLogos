@@ -38,7 +38,7 @@ async def create_conversation(
 @router.get("/{conversation_id}", response_model=ConversationDetail)
 async def get_conversation(conversation_id: int, store: Mnemosyne = Depends(get_store)) -> dict:
     conversation = _require(store, conversation_id)
-    return {**conversation, "messages": store.get_messages(conversation_id)}
+    return {**conversation, "messages": store.get_messages(conversation_id), "summaries": store.list_summaries(conversation_id)}
 
 
 @router.patch("/{conversation_id}", response_model=ConversationOut)

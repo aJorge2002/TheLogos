@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 DEFAULT_TITLE = "New conversation"
 MAX_TITLE_LENGTH = 200
 
@@ -350,6 +350,25 @@ PRAGMA user_version = 9;
 COMMIT;
 """
 
+# V10: summaries of older messages, sent to the model in their place when a chat outgrows its
+# context (compaction). Stored messages are never changed; the latest row is the active summary.
+_MIGRATE_V10 = """
+BEGIN;
+CREATE TABLE context_summaries (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id     INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    through_message_id  INTEGER NOT NULL,
+    content             TEXT NOT NULL,
+    provider            TEXT,
+    model               TEXT,
+    folded_count        INTEGER NOT NULL,
+    created_at          TEXT NOT NULL
+);
+CREATE INDEX idx_context_summaries_conv ON context_summaries(conversation_id, id);
+PRAGMA user_version = 10;
+COMMIT;
+"""
+
 _JSON_MESSAGE_FIELDS = ("tool_calls", "attachments", "citations")
 
 
@@ -447,6 +466,11 @@ class Mnemosyne:
                 if not fresh:
                     self._backup(conn, version)
                 conn.executescript(_MIGRATE_V9)
+                version = 9
+            if version < 10:
+                if not fresh:
+                    self._backup(conn, version)
+                conn.executescript(_MIGRATE_V10)
         finally:
             conn.close()
 
@@ -611,6 +635,42 @@ class Mnemosyne:
                 ),
             )
         return self.get_message(message_id)
+
+    # --- context summaries (compaction) ------------------------------
+
+    def add_summary(
+        self,
+        conversation_id: int,
+        *,
+        through_message_id: int,
+        content: str,
+        folded_count: int,
+        provider: str | None,
+        model: str | None,
+    ) -> dict[str, Any]:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "INSERT INTO context_summaries (conversation_id, through_message_id, content, provider, model, "
+                "folded_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (conversation_id, through_message_id, content, provider, model, folded_count, utcnow()),
+            )
+            row = conn.execute("SELECT * FROM context_summaries WHERE id = ?", (cursor.lastrowid,)).fetchone()
+        return dict(row)
+
+    def latest_summary(self, conversation_id: int) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM context_summaries WHERE conversation_id = ? ORDER BY id DESC LIMIT 1",
+                (conversation_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_summaries(self, conversation_id: int) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM context_summaries WHERE conversation_id = ? ORDER BY id", (conversation_id,)
+            ).fetchall()
+        return [dict(r) for r in rows]
 
     def get_messages(self, conversation_id: int) -> list[dict[str, Any]]:
         with self._connect() as conn:
