@@ -180,6 +180,33 @@ def test_step_limit(client, provider, app):
     assert len(app.state.store.list_audit()) == MAX_STEPS
 
 
+def test_after_handing_work_off_the_model_answers_without_tools(client, provider):
+    # Seen live: after assign_work the model spent the rest of its steps polling processes and
+    # listing folders, hit the step limit and never answered. Background work has nothing to check yet.
+    work = {"department": "web_studio", "businesses": [{"name": "Northside HVAC"}]}
+    provider.script = [{"tool_calls": [ToolCall("c1", "assign_work", work)]}]
+    _, events = send(client, "Build Northside HVAC a website")
+    assert events[2]["status"] == "ok"
+    assert events[-1]["type"] == "done" and events[-1]["message"]["status"] == "complete"
+    assert chat_call_after(provider, "c1")["tools"] is None
+
+
+def test_a_failed_hand_off_keeps_the_tools(client, provider):
+    # A rejected call (here: no businesses named) must let the model try again with better arguments.
+    provider.script = [{"tool_calls": [ToolCall("c1", "assign_work", {"department": "web_studio"})]}]
+    _, events = send(client, "Build websites")
+    assert events[2]["status"] == "error"
+    assert chat_call_after(provider, "c1")["tools"] is not None
+
+
+def chat_call_after(provider, call_id):
+    """The chat's model call that follows a tool result. (The departments, working in the
+    background on what was handed off, call the same provider, so call order is not fixed.)"""
+    return next(
+        c for c in provider.calls if c["messages"][-1].role == "tool" and c["messages"][-1].tool_call_id == call_id
+    )
+
+
 def test_model_without_tool_support_answers_without_tools(client, provider):
     provider.script = [{"error": ToolsNotSupported("Model m does not support tools")}, {"chunks": ["Plain answer."]}]
     _, events = send(client, "hi")

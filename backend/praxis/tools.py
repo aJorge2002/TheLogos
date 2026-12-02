@@ -50,6 +50,7 @@ class Tool:
     untrusted_output: bool = False  # output is outside content (e.g. a file the model did not write)
     needs_images: bool = False  # only offered when an image model is installed
     needs: str | None = None  # only offered when this is available: "knowledge", "vault" or "vault_write"
+    hands_off: bool = False  # starts background work: once it succeeds, the model answers without more tools
     timeout_s: float = 30.0
 
     def spec(self) -> ToolSpec:

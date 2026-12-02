@@ -1,5 +1,10 @@
 # Progress
 
+## Hand-off ends the tool phase (2026-12-02)
+
+- After a successful `assign_work` the chat answers instead of polling (it used to run into the
+  8-step limit without a reply while the departments worked). Tests: `test_agent.py`.
+
 ## Context compaction (2026-12-01)
 
 - Chats, plan steps and department workers fit every prompt to the context size they run at

@@ -316,6 +316,7 @@ async def run_turn(
 
             save(status="complete", tool_calls=[call.as_dict() for call in calls])
             open_reply = False
+            handed_off = False
 
             for call in calls:
                 tool = runtime.find(call.name) if runtime else None
@@ -428,7 +429,13 @@ async def run_turn(
                 yield _line(
                     {"type": "tool_result", "tool_call_id": call.id, "tool": call.name, "status": outcome, "message": tool_message}
                 )
+                handed_off = handed_off or (tool is not None and tool.hands_off and outcome == "ok")
 
+            if handed_off:
+                # Seen live: after handing work to the departments the model polled processes and
+                # listed folders until the step limit, and never answered. The work runs in the
+                # background; there is nothing to check yet, so the next step is the answer.
+                specs = None
             # The model now continues with the results, as a new assistant message.
             next_reply = store.add_message(
                 conversation_id, "assistant", "", status="streaming", provider=provider.id, model=model

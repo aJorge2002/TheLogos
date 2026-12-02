@@ -2,6 +2,16 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Handing work off ends the tool phase (2026-12-02)
+
+- Seen live (conversation 15): after `assign_work` opened order #1 for eight sites, the chat model
+  spent its remaining steps polling `Get-Process python` and listing the workspace, hit the
+  8-step limit and never answered. The builds themselves ran on in the background.
+- Tools that start background work carry `hands_off=True` (today: `assign_work`). Once one
+  succeeds, the rest of that turn is offered no tools, so the next step is the answer. A failed
+  hand-off (bad arguments) keeps the tools so the model can try again. The tool's result also
+  says there is nothing to check yet.
+
 ## Context compaction (2026-12-01)
 
 - **Trim first, summarise only when needed, in the same chat** — the laptop's integrated GPU also

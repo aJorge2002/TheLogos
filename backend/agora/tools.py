@@ -146,7 +146,7 @@ async def assign_work(arguments: dict[str, Any], context: ToolContext) -> str:
         f"The Director opened order #{order['id']}: {KINDS[department][kind].lower()} by {DEPARTMENT_LABELS[department]} "
         f"for {_who(names, businesses, ids)}. "
         "The departments work on it in the background and hand off to each other; the user follows it under Business → Floor, "
-        "and anything to send waits for their approval in Outreach."
+        "and anything to send waits for their approval in Outreach. Nothing is ready to check yet: tell the user it has started."
     )
 
 
@@ -227,6 +227,7 @@ def business_tools() -> list[Tool]:
             risk="create",  # it only queues work; anything sent or published waits for the user
             run=assign_work,
             needs="company",
+            hands_off=True,
         ),
         Tool(
             name="company_status",
