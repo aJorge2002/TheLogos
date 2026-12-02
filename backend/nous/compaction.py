@@ -76,9 +76,9 @@ def _chunks(messages: list[dict[str, Any]], budget: int, line_limit: int) -> lis
     return chunks
 
 
-async def _one(provider: Provider, model: str, ctx: int, previous: str | None, messages: list[dict[str, Any]], line_limit: int) -> str:
+async def _one(provider: Provider, model: str, num_ctx: int | None, previous: str | None, messages: list[dict[str, Any]], line_limit: int) -> str:
     request = [ChatMessage("system", SUMMARY_PROMPT), ChatMessage("user", transcript(previous, messages, line_limit))]
-    options = GenerationOptions(temperature=0.2, num_ctx=ctx, think=False)
+    options = GenerationOptions(temperature=0.2, num_ctx=num_ctx, think=False)
     parts: list[str] = []
     stream = provider.stream_chat(model, request, options, tools=None)
     iterator = stream.__aiter__()
@@ -100,17 +100,29 @@ async def _one(provider: Provider, model: str, ctx: int, previous: str | None, m
     return text
 
 
+_SAME = object()
+
+
 async def summarise(
-    provider: Provider, model: str, *, ctx: int, previous: str | None, messages: list[dict[str, Any]]
+    provider: Provider,
+    model: str,
+    *,
+    ctx: int,
+    previous: str | None,
+    messages: list[dict[str, Any]],
+    num_ctx: Any = _SAME,
 ) -> str:
     """A summary of ``messages`` (and of the ``previous`` summary). Long input is summarised in
-    chunks, each chunk's summary carried into the next. Raises ``CompactionFailed``."""
+    chunks sized for ``ctx``, each chunk's summary carried into the next. ``num_ctx`` is what is
+    sent to the provider (default: ``ctx``); pass the reply's own value — even None — so Ollama
+    does not reload the model between the summary and the reply. Raises ``CompactionFailed``."""
+    send = ctx if num_ctx is _SAME else num_ctx
     budget = max(ctx // 2 - estimate_text(SUMMARY_PROMPT), 256)
     line_limit = int(budget * CHARS_PER_TOKEN) // 2  # one message never takes more than half a chunk
     try:
         with anyio.fail_after(TOTAL_TIMEOUT_S):
             for chunk in _chunks(messages, budget, line_limit):
-                previous = await _one(provider, model, ctx, previous, chunk, line_limit)
+                previous = await _one(provider, model, send, previous, chunk, line_limit)
     except TimeoutError as exc:
         raise CompactionFailed("the summary took too long") from exc
     except ProviderError as exc:

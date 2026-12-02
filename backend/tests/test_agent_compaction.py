@@ -224,3 +224,51 @@ async def test_resolve_ctx_order():
     assert await resolve_ctx(p, "m", GenerationOptions()) == 4096
     p.kind = "openai"
     assert await resolve_ctx(p, "m", GenerationOptions()) == 8192
+
+
+# --- review fixes -------------------------------------------------------------------------------
+
+
+class FailingSummariser(FakeProvider):
+    """Every summary call fails; replies follow the script."""
+
+    def __init__(self):
+        super().__init__()
+        self.summary_attempts = 0
+
+    async def stream_chat(self, model, messages, options, tools=None):
+        if options.think is False:
+            self.summary_attempts += 1
+            raise ProviderError("summary failed")
+            yield  # pragma: no cover - makes this an async generator
+        async for event in super().stream_chat(model, messages, options, tools):
+            yield event
+
+
+async def test_failed_summary_is_not_retried_within_the_turn(tmp_path):
+    store, cid, assistant = seed(tmp_path)
+    provider = FailingSummariser()
+    provider.script = [
+        {"tool_calls": [ToolCall("c1", "nonexistent", {})]},
+        {"tool_calls": [ToolCall("c2", "nonexistent", {})]},
+        {"chunks": ["Answer"]},
+    ]
+    events = await run(store, cid, assistant, provider, ctx=8192)
+    assert provider.summary_attempts == 1
+    assert [e["text"] for e in events if e["type"] == "notice"] == [CONDENSING, FALLBACK]
+    assert events[-1]["type"] == "done"
+
+
+async def test_summary_sends_the_same_num_ctx_as_the_chat(tmp_path):
+    store, cid, assistant = seed(tmp_path)
+    provider = Summariser()
+    provider.script = [{"chunks": ["Answer"]}]
+    events = []
+    async for line in run_turn(
+        store=store, provider=provider, model="m", options=GenerationOptions(),  # the model's own size
+        conversation_id=cid, assistant=assistant, start_event={"type": "start"},
+        system_prompt="", max_messages=20, runtime=None, ctx=8192,
+    ):
+        events.append(json.loads(line))
+    assert "compacted" in types(events)
+    assert {c["options"].num_ctx for c in provider.calls} == {None}  # no reload between summary and reply

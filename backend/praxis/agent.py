@@ -208,6 +208,7 @@ async def run_turn(
     tainted = False
     specs = runtime.specs() if runtime else None
     warned_low = False
+    compaction_failed = False  # one failed summary per turn is enough; then leave the oldest out
 
     def save(**fields: Any) -> dict[str, Any] | None:
         cited = list(runtime.citations) if runtime and runtime.citations else None
@@ -244,13 +245,19 @@ async def run_turn(
                     _check_request_fits(history, budget, ctx)
                 summary = store.latest_summary(conversation_id)
                 plan = plan_fold(history, system_prompt=system_prompt, max_messages=max_messages, summary=summary, budget=budget)
-                if plan is not None:
+                if plan is not None and not compaction_failed:
                     yield _line({"type": "notice", "text": "Condensing earlier messages…"})
                     try:
                         text = await summarise(
-                            provider, model, ctx=ctx, previous=summary["content"] if summary else None, messages=plan.fold
+                            provider,
+                            model,
+                            ctx=ctx,
+                            num_ctx=options.num_ctx,  # exactly what the reply sends: no model reload
+                            previous=summary["content"] if summary else None,
+                            messages=plan.fold,
                         )
                     except CompactionFailed as exc:
+                        compaction_failed = True
                         log.warning("Could not condense conversation %s (%s): %s", conversation_id, plan.reason, exc.reason)
                         yield _line({"type": "notice", "text": "Could not condense earlier messages; the oldest were left out."})
                     else:
