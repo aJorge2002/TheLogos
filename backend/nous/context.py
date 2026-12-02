@@ -136,6 +136,16 @@ def _latest_user(messages: list[dict[str, Any]]) -> int | None:
     return None
 
 
+def _window(usable: list[dict[str, Any]], max_messages: int) -> list[dict[str, Any]]:
+    """The last ``max_messages`` messages, but never starting after the latest request: the cap
+    applies to older messages only, so a long agent turn cannot push out its own goal."""
+    start = max(0, len(usable) - max_messages) if max_messages > 0 else len(usable)
+    latest = _latest_user(usable)
+    if latest is not None:
+        start = min(start, latest)
+    return _drop_leading_tools(usable[start:])
+
+
 def _shrunk(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Every tool result but the newest becomes an excerpt (stage 1: no model call)."""
     tools = [i for i, m in enumerate(messages) if m["role"] == "tool"]
@@ -170,9 +180,9 @@ def build_context(
     and the most recent messages. With a ``budget`` (tokens) older tool results are shortened,
     then the oldest messages before the latest request are left out until the prompt fits."""
     usable = _after_summary(history, summary)
-    window = _drop_leading_tools(usable[-max_messages:] if max_messages > 0 else [])
     if budget is None:
-        return _render(window, system_prompt, summary)
+        return _render(_drop_leading_tools(usable[-max_messages:] if max_messages > 0 else []), system_prompt, summary)
+    window = _window(usable, max_messages)
 
     window = _shrunk(window)
     while estimate_messages(_render(window, system_prompt, summary)) > budget:
@@ -202,7 +212,7 @@ def plan_fold(
     if not latest:
         return None
 
-    window = _drop_leading_tools(usable[-max_messages:] if max_messages > 0 else [])
+    window = _window(usable, max_messages)
     size = estimate_messages(_render(_shrunk(window), system_prompt, summary))
     outside = max(0, min(latest, len(usable) - max_messages))
     if size > TRIGGER * budget:

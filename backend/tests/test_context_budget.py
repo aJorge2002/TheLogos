@@ -157,3 +157,19 @@ def test_plan_fold_starts_after_existing_summary():
     big = chat(41, size=1000)
     plan = plan_fold(big, system_prompt="", max_messages=200, summary={"through_message_id": 10, "content": "G"}, budget=4000)
     assert plan is not None and min(m["id"] for m in plan.fold) == 11
+
+
+def test_long_turn_keeps_latest_request_despite_count_cap():
+    # Review finding: >19 messages after the request pushed the request out of a 20-message window.
+    hist = [msg(1, "user", "old"), msg(2, "assistant", "ok"), msg(3, "user", "REQUEST")]
+    next_id = 4
+    for step in range(8):
+        hist.append(msg(next_id, "assistant", "", tool_calls=[
+            {"id": f"c{step}a", "name": "read_file", "arguments": {}},
+            {"id": f"c{step}b", "name": "read_file", "arguments": {}},
+        ]))
+        hist += [result(next_id + 1, f"c{step}a", "a"), result(next_id + 2, f"c{step}b", "b")]
+        next_id += 3
+    ctx = build_context(hist, system_prompt="s", max_messages=20, budget=100_000)
+    assert ChatMessage("user", "REQUEST") in ctx
+    assert ctx[1] == ChatMessage("user", "REQUEST")  # older messages give way to the cap
