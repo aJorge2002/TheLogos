@@ -24,6 +24,7 @@ import anyio
 
 from backend.mnemosyne import Mnemosyne
 from backend.nous import (
+    ContextTooSmall,
     GenerationOptions,
     Provider,
     ProviderError,
@@ -31,7 +32,11 @@ from backend.nous import (
     ToolSpec,
     ToolsNotSupported,
     build_context,
+    estimate_messages,
+    prompt_budget,
 )
+from backend.nous.compaction import CompactionFailed, summarise
+from backend.nous.context import LOW_BUDGET, plan_fold
 from backend.praxis.approvals import ApprovalBroker
 from backend.praxis.files import FileSandbox
 from backend.praxis.policy import Permissions, decide, offered_tools
@@ -153,6 +158,21 @@ def with_attachments(history: list[dict[str, Any]], library: Any, vision: bool) 
     return prepared
 
 
+def _check_request_fits(history: list[dict[str, Any]], budget: int, ctx: int) -> None:
+    """The latest request is always sent whole; if it alone cannot fit, say so instead of letting
+    the model cut the front of the prompt."""
+    latest = next((m for m in reversed(history) if m["role"] == "user"), None)
+    if latest is None:
+        return
+    size = estimate_messages(build_context([latest], system_prompt="", max_messages=1))
+    # Below LOW_BUDGET the notice already explains; refusing would refuse every message.
+    if size > max(budget, LOW_BUDGET):
+        raise ContextTooSmall(
+            f"This message is too long for the current context size ({ctx} tokens). "
+            "Attach it as a file instead, or raise the context size."
+        )
+
+
 def _line(event: dict[str, Any]) -> str:
     return json.dumps(event, ensure_ascii=False) + "\n"
 
@@ -176,13 +196,18 @@ async def run_turn(
     max_messages: int,
     runtime: ToolRuntime | None,
     vision: bool = False,
+    ctx: int | None = None,
 ) -> AsyncIterator[str]:
+    """One reply. With ``ctx`` (the context size the model runs at) every prompt is fitted to
+    it: older tool results are shortened and, when the chat is still too big, older messages are
+    folded into a stored summary first (compaction). Without it, the last ``max_messages`` are sent."""
     current_id: int = assistant["id"]
     content: list[str] = []
     thinking: list[str] = []
     open_reply = True  # the current assistant message is still being written
     tainted = False
     specs = runtime.specs() if runtime else None
+    warned_low = False
 
     def save(**fields: Any) -> dict[str, Any] | None:
         cited = list(runtime.citations) if runtime and runtime.citations else None
@@ -207,11 +232,40 @@ async def run_turn(
             calls: list[ToolCall] = []
             stats: dict[str, Any] = {}
             library = runtime.library if runtime else None
-            context = build_context(
-                with_attachments(store.get_messages(conversation_id), library, vision),
-                system_prompt=system_prompt,
-                max_messages=max_messages,
-            )
+            history = with_attachments(store.get_messages(conversation_id), library, vision)
+            if ctx is None:
+                context = build_context(history, system_prompt=system_prompt, max_messages=max_messages)
+            else:
+                budget = prompt_budget(ctx, specs)
+                if budget < LOW_BUDGET and not warned_low:
+                    warned_low = True
+                    yield _line({"type": "notice", "text": f"Context size {ctx} is too small for the tools and memories; raise it in Settings."})
+                if step == 0:
+                    _check_request_fits(history, budget, ctx)
+                summary = store.latest_summary(conversation_id)
+                plan = plan_fold(history, system_prompt=system_prompt, max_messages=max_messages, summary=summary, budget=budget)
+                if plan is not None:
+                    yield _line({"type": "notice", "text": "Condensing earlier messages…"})
+                    try:
+                        text = await summarise(
+                            provider, model, ctx=ctx, previous=summary["content"] if summary else None, messages=plan.fold
+                        )
+                    except CompactionFailed as exc:
+                        log.warning("Could not condense conversation %s (%s): %s", conversation_id, plan.reason, exc.reason)
+                        yield _line({"type": "notice", "text": "Could not condense earlier messages; the oldest were left out."})
+                    else:
+                        summary = store.add_summary(
+                            conversation_id,
+                            through_message_id=plan.fold[-1]["id"],
+                            content=text,
+                            folded_count=len(plan.fold),
+                            provider=provider.id,
+                            model=model,
+                        )
+                        yield _line({"type": "compacted", "summary": summary})
+                context = build_context(
+                    history, system_prompt=system_prompt, max_messages=max_messages, summary=summary, budget=budget
+                )
 
             upstream = provider.stream_chat(model, context, options, tools=specs)
             try:

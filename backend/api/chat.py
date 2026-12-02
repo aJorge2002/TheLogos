@@ -127,6 +127,22 @@ async def stream_reply(
             log.info("Generation cancelled by client")
 
 
+async def resolve_ctx(provider: Provider, model: str, options: GenerationOptions) -> int:
+    """The context size a reply runs at: the setting (or a department's larger one), else the
+    model's own ``num_ctx``, else the provider's usual default."""
+    if options.num_ctx:
+        return options.num_ctx
+    reader = getattr(provider, "context_length", None)
+    if reader is not None:
+        try:
+            found = await reader(model)
+        except Exception:  # discovery must never block a conversation
+            found = None
+        if found:
+            return found
+    return 4096 if getattr(provider, "kind", "") == "ollama" else 8192
+
+
 async def _capabilities(provider: Provider, model: str) -> set[str]:
     try:
         return await provider.capabilities(model)
@@ -281,6 +297,7 @@ async def begin_turn(
         max_messages=settings.context_max_messages,
         runtime=runtime,
         vision="vision" in await _capabilities(provider, model),
+        ctx=await resolve_ctx(provider, model, options),
     )
 
 
