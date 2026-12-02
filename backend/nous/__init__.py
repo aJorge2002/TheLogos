@@ -19,7 +19,7 @@ from backend.nous.base import (
     ToolSpec,
     ToolsNotSupported,
 )
-from backend.nous.context import build_context
+from backend.nous.context import build_context, estimate_messages, estimate_text, estimate_tools, prompt_budget
 from backend.nous.ollama import OllamaProvider
 from backend.nous.openai_compat import OpenAICompatibleProvider
 from backend.nous.registry import ProviderRegistry
@@ -42,4 +42,8 @@ __all__ = [
     "ToolSpec",
     "ToolsNotSupported",
     "build_context",
+    "estimate_messages",
+    "estimate_text",
+    "estimate_tools",
+    "prompt_budget",
 ]
