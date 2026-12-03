@@ -86,7 +86,9 @@ _STOCK = re.compile(
     r"\b(tailored|seamless(ly)?|solutions|experts?|expertise|top[- ]notch|comprehensive|peace of mind|attention to detail|"
     r"quality craftsmanship|dedicated to|committed to|commitment to|pride ourselves|hassle[- ]free|one[- ]stop|"
     r"state[- ]of[- ]the[- ]art|cutting[- ]edge|unparalleled|second to none|look no further|elevate|robust|"
-    r"above and beyond|exceed(s|ing)? (your )?expectations|all (of )?your [\w -]{0,25}needs)\b",
+    r"above and beyond|exceed(s|ing)? (your )?expectations|all (of )?your [\w -]{0,25}needs|"
+    # Seen live on Aqua-Tec: "trusted care", "real work for real customers", "Why choose local service?"
+    r"trusted (care|service|partner|team)|real (work|results|customers)|why choose|your [\w']+'?s? needs)\b",
     re.I,
 )
 

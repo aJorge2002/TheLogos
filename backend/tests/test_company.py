@@ -304,7 +304,8 @@ def test_copy_validation_refuses_invented_facts():
         with pytest.raises(ValueError, match="facts nobody gave you"):
             validate_copy({**COPY, "about": bad})
     # Seen live: copy that would fit any business ("cover the logo" test).
-    for stock in ("Tailored solutions for every home.", "Expert care you can count on.", "We handle all your roofing needs.", "Seamless integration with your home."):
+    for stock in ("Tailored solutions for every home.", "Expert care you can count on.", "We handle all your roofing needs.", "Seamless integration with your home.",
+                  "Serving the town with trusted care.", "Just real work for real customers.", "Trusted care for your pool's needs."):
         with pytest.raises(ValueError, match="stock phrases"):
             validate_copy({**COPY, "about": stock})
     # With a known town, the top of the page or the local note names it.
