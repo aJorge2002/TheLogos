@@ -351,6 +351,55 @@ def test_copy_validation_refuses_invented_facts():
     assert invented_facts("Free delivery on all orders") and not invented_facts("Every step, from design to delivery")
 
 
+def test_copy_refuses_promises_filler_and_thin_text():
+    # Seen live on the rebuilt sites (2026-12-03): speed and result promises nobody made.
+    for promise in ("We fix leaks quickly.", "Fix your roof fast.", "We'll schedule a visit right away.", "Quick fixes for daily use.",
+                    "Leak-free roofs and sturdy pavers.", "Long-lasting results with no mess.", "Takes a while but lasts years.",
+                    "Tune air conditioners to avoid summer power outages.", "Regular checks for no surprises."):
+        with pytest.raises(ValueError, match="facts nobody gave you"):
+            validate_copy({**COPY, "about": promise})
+    assert invented_facts("Bread goes stale fast, and palms grow fast here.") == []
+    # What the owner said about them may be repeated; a business open 24 hours may say "anytime".
+    assert not invented_facts("Prompt, courteous service.", "Reviews describe prompt, courteous service.")
+    assert invented_facts("Repairs anytime you need them") and not invented_facts("Repairs anytime you need them", "Open 24 hours")
+    # Filler that says nothing about this business.
+    for filler in ("Roofing repairs done right, no extra steps.", "Tree care done by local pros.", "No fancy terms, just honest work.",
+                   "Fix your roof, fix your day.", "No rush, no fuss."):
+        with pytest.raises(ValueError, match="stock phrases"):
+            validate_copy({**COPY, "about": filler})
+    # A language or "family-owned" is not a service (seen live: "Spanish-Speaking Support" got a roof photo).
+    for title in ("Spanish-Speaking Support", "Se habla español", "Family-owned"):
+        services = [{**COPY["services"][0], "title": title}, *COPY["services"][1:]]
+        with pytest.raises(ValueError, match="kind of work"):
+            validate_copy({**COPY, "services": services})
+    # Seen live: "Update plumbing fixtures. Replace old tiles." beside a large photo left the row empty.
+    thin = [{**COPY["services"][0], "description": "Update plumbing fixtures. Replace old tiles."}, *COPY["services"][1:]]
+    with pytest.raises(ValueError, match="description"):
+        validate_copy({**COPY, "services": thin})
+    with pytest.raises(ValueError, match="about"):
+        validate_copy({**COPY, "about": "Neighbors trust our work. We fix roofs."})
+    # The page title always carries the business's name (seen live: "Roof Repair & Paver Services").
+    assert "Crumb & Co Bakery" in validate_copy({**COPY, "seo_title": "Bread and cakes baked by hand"})["seo_title"]
+    assert len(validate_copy({**COPY, "seo_title": "Bread, pastries and celebration cakes baked by hand every day"})["seo_title"]) <= 70
+    assert validate_copy(COPY)["seo_title"] == COPY["seo_title"]
+
+
+def test_page_rows_invite_contact_and_long_headlines_shrink():
+    html = page(phone="0113 496 0000", location="Leeds / Headingley")
+    services = html[html.index('id="services"'):html.index('id="about"')]
+    # Each service row ends with a way to ask about it (seen live: short text beside a big photo looked unfinished).
+    assert services.count('class="service-link"') == 3 and 'href="tel:01134960000"' in services and "Ask about daily bread" in services
+    assert 'class="service-link" href="#contact"' in page()
+    # A long headline gets a smaller size (seen live: five lines of capitals).
+    long = validate_copy({**COPY, "hero_headline": "Punctual crews. Clear explanations. West Palm Beach."})
+    html_long = render_site(long, {"name": "Maverick", "location": "", "phone": "", "email": ""}, theme_key="premium",
+                            accent="#fb923c", schema_type="HomeAndConstructionBusiness", images={})
+    assert '<h1 class="long">' in html_long and '<h1 class="long">' not in page()
+    # The kicker names the first town only; the contact band speaks in the business's own voice.
+    assert "Leeds / Headingley</p>" not in html[html.index('class="kicker"'):html.index("<h1")]
+    assert "they will get back to you" not in html
+
+
 def test_extract_json():
     assert extract_json('<think>hmm {"a": 0}</think> Here: ```json\n{"a": 1}\n``` done') == {"a": 1}
     with pytest.raises(ValueError):

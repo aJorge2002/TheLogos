@@ -70,6 +70,16 @@ _INVENTED = [
     # Seen live: "How long does bathroom remodeling take? A few days."
     (re.compile(r"\b(a few|several|a couple of|\d+|one|two|three|four|five|six|seven|ten)\s+(hours?|days?|weeks?|months?)\b", re.I), "how long jobs take"),
     (re.compile(r"(#1\b|\bnumber one\b|\bbest in (town|the area|the city|the region)\b|\b(market|industry)[- ]leading\b)", re.I), "rankings"),
+    # Seen live on the rebuilt sites (2026-12-03): "Fix leaks quickly", "Fix your roof fast", "Quick fixes".
+    (re.compile(
+        r"\b(quickly|promptly|right away|immediately|in no time|asap|anytime|any time|"
+        r"(fast|quick) (service|repairs?|fix(es)?|response|turnaround|visits?)|(fix|repair|done|sorted|back)\w* (\w+ ){0,3}fast)\b", re.I),
+     "promises about speed"),
+    # Seen live: "Leak-free roofs", "Long-lasting results", "lasts years", "avoid summer power outages", "no surprises".
+    (re.compile(
+        r"\b(leak[- ]free|long[- ]lasting|lasts? (for )?(years|decades)|(worry|stress|trouble)[- ]free|no (more )?(surprises|worries|stress)|"
+        r"never (leaks?|breaks?|fails?)|power outages?)\b", re.I),
+     "promises about results"),
 ]
 
 # What the agency found out while researching the lead: never something to tell the customer, even
@@ -88,11 +98,26 @@ _STOCK = re.compile(
     r"state[- ]of[- ]the[- ]art|cutting[- ]edge|unparalleled|second to none|look no further|elevate|robust|"
     r"above and beyond|exceed(s|ing)? (your )?expectations|all (of )?your [\w -]{0,25}needs|"
     # Seen live on Aqua-Tec: "trusted care", "real work for real customers", "Why choose local service?"
-    r"trusted (care|service|partner|team)|real (work|results|customers)|why choose|your [\w']+'?s? needs)\b",
+    r"trusted (care|service|partner|team)|real (work|results|customers)|why choose|your [\w']+'?s? needs|"
+    # Seen live on the rebuilt sites: "done right, no extra steps", "local pros", "No fancy terms", "Fix your day".
+    r"no extra steps|no (rush|fuss|fancy terms)|local pros?|done right|fix your day|honest work|simple fixes)\b",
     re.I,
 )
 
+# Not kinds of work (seen live: "Spanish-Speaking Support" listed as a service).
+_NOT_A_SERVICE = re.compile(r"\b(spanish|espa[nñ]ol|bilingual|speaking|languages?|family[- ](owned|run)|customer service|local team)\b", re.I)
+
 # --- validation of the model's answers ------------------------------------------------------------
+
+
+def titled(seo_title: str, name: str, limit: int = 70) -> str:
+    """The page title with the business's name in it (seen live: "Roof Repair & Paver Services")."""
+    if not name or name.lower() in seo_title.lower():
+        return seo_title
+    for candidate in (f"{seo_title} | {name}", f"{name} | {seo_title}"):
+        if len(candidate) <= limit:
+            return candidate
+    return name[:limit]
 
 
 def _text(value: Any, field: str, limit: int, *, required: bool = True) -> str:
@@ -118,7 +143,7 @@ def invented_facts(text: str, allowed: str = "") -> list[str]:
     allowed = " ".join(allowed.lower().split())
     if re.search(r"24 hours|24/7|around the clock", allowed):
         # Seen live: "Open 24 hours" in the facts, and the model said "emergency" four times running.
-        allowed += " emergency emergencies 24/7"
+        allowed += " emergency emergencies 24/7 anytime any time"
     found = []
     for pattern, label in _INVENTED:
         matches = list(dict.fromkeys(m.group(0).strip() for m in pattern.finditer(text) if " ".join(m.group(0).lower().split()) not in allowed))
@@ -165,6 +190,7 @@ def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -
         "seo_title": _text(data.get("seo_title"), "seo_title", 70),
         "seo_description": _text(data.get("seo_description"), "seo_description", 170),
     }
+    content["seo_title"] = titled(content["seo_title"], content["business_name"])
     if len(content["hero_subheadline"].split()) < 6:
         raise ValueError("hero_subheadline must be a full sentence of at least 6 words")  # seen live: "Pool repair and maintenance"
     if len(content["hero_headline"].split()) > 8:
@@ -182,6 +208,13 @@ def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -
         {"title": _text(s.get("title"), "services.title", 60), "description": _text(s.get("description"), "services.description", 320)}
         for s in services
     ]
+    for service in content["services"]:
+        if _NOT_A_SERVICE.search(service["title"]):
+            # Seen live: "Spanish-Speaking Support" as a service, with a photo of a roof.
+            raise ValueError(
+                f"'{service['title']}' is not a service: each service is a kind of work they do. A language they speak or "
+                "'family-owned' goes in the highlights instead"
+            )
     # Each photo is described next to its own service, so the photos follow the services (seen live:
     # four prompts in a separate list came in another order, and "Roof leak repairs" showed pavers).
     prompts = [_text(data.get("hero_image_prompt"), "hero_image_prompt", 600)]
@@ -246,8 +279,16 @@ def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -
         raise ValueError(
             "the copy states facts nobody gave you — " + "; ".join(found) + ". Rewrite every sentence (headline, services, "
             "FAQs included) that contains those words so it no longer says them; no years, awards, reviews, prices, "
-            "licences, phone numbers, guarantees, rankings, delivery, hours or other details about how they operate"
+            "licences, phone numbers, guarantees, rankings, delivery, hours, promises about speed or results, or other "
+            "details about how they operate"
         )
+    # Length last: what the copy says matters more than how much of it there is.
+    for service in content["services"]:
+        if len(service["description"].split()) < 10:
+            # Seen live: "Update plumbing fixtures. Replace old tiles." beside a large photo left the row empty.
+            raise ValueError(f"the description of '{service['title']}' is too short: write 2 sentences, 20-35 words, about that work")
+    if len(content["about"].split()) < 18:
+        raise ValueError("about must be 3-4 sentences (at least 18 words) about the work they do and where")  # seen live: 13 words
     return content
 
 
@@ -314,7 +355,11 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         "- The facts may include our research notes about the lead (listings, how valuable the job is, published emails, licence",
         "  records, reviews' age, websites or search results). Those are for us: never mention them on the page.",
         "- Do not describe their history, team, premises, opening hours, delivery, ordering or booking methods: nobody told you.",
-        "- Describe services this trade typically offers, without promising specifics.",
+        "- No promises about speed or results: not 'quickly', 'fast', 'right away', 'leak-free', 'long-lasting', 'no surprises'.",
+        "  Say what the work is, not how well or how fast it turns out. No filler like 'done right', 'no extra steps', 'local pros'.",
+        "- Describe services this trade typically offers, without promising specifics. Each service is a kind of work (never a",
+        "  language they speak or 'family-owned': those go in highlights), with only work that makes sense where they are",
+        "  (no furnaces in South Florida). Each description: 2 sentences, 20-35 words, about that service only.",
         "- The hero headline names a benefit for the customer (not 'Welcome to ...'); the tagline is different from it.",
         "- Calls to action invite contact (e.g. 'Get in touch', 'Ask about a cake'), never 'Order now', 'Book now' or 'Visit us'.",
         "- If the location is known, the hero_subheadline names the town. If it is unknown, area_served is an empty string and",
@@ -335,7 +380,7 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         ' "hero_image_prompt": "<hero photo: 10-25 words describing the scene>",',
         ' "services": [{"title": "", "description": "<2 sentences>", "image_prompt": "<photo of this service: 10-25 words>"}, ... 3 or 4 items],',
         ' "highlights": ["<max 6 words>", ... 2 to 4 items], "local_note": "<2-3 sentences>",',
-        ' "about": "<one paragraph, 3-4 sentences, no invented facts>", "area_served": "",',
+        ' "about": "<one paragraph, 3-4 sentences (40-70 words), no invented facts>", "area_served": "",',
         ' "faqs": [{"question": "", "answer": ""}, ... exactly 3],',
         ' "cta_primary": "<2-4 words>", "cta_secondary": "<2-4 words>",',
         ' "seo_title": "<max 60 characters>", "seo_description": "<max 155 characters>"}',

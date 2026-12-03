@@ -231,7 +231,7 @@ def render_site(
 
     topbar_left = f"Serving {_e(area)}" if area else _e(content.get("tagline"))
     topbar_right = f'<a class="topbar-phone" href="{_e(_tel(phone))}">{_e(phone)}</a>' if phone else ""
-    kicker = " · ".join(_e(x) for x in (trade, area) if x)
+    kicker = " · ".join(_e(x) for x in (trade, first_town or area) if x)  # seen live: two towns wrapped on phones
 
     hero_image = images.get("hero")
     hero_figure = (
@@ -245,7 +245,9 @@ def render_site(
     rows, more = [], []
     for i, service in enumerate(services, start=1):
         image = images.get(f"service{i}")
-        text = f'<span class="num">{i:02d}</span><h3>{_e(service["title"])}</h3><p>{_e(service["description"])}</p>'
+        # Seen live: two short sentences beside a large photo looked unfinished; each row ends with a way to ask.
+        ask = f'<a class="service-link" href="{_e(_tel(phone)) if phone else "#contact"}">Ask about {_e(service["title"][:1].lower() + service["title"][1:])}</a>'
+        text = f'<span class="num">{i:02d}</span><h3>{_e(service["title"])}</h3><p>{_e(service["description"])}</p>{ask}'
         if image:
             figure = f'<img src="{_e(image)}" alt="{_e(alt(i, service["title"]))}" loading="lazy" width="800" height="600">'
             rows.append(f'<article class="service">{figure}<div class="service-text">{text}</div></article>')
@@ -319,7 +321,7 @@ def render_site(
     <div class="wrap hero-grid">
       <div class="hero-text">
         {f'<p class="kicker">{kicker}</p>' if kicker else ''}
-        <h1>{_e(content["hero_headline"])}</h1>
+        <h1{' class="long"' if len(content["hero_headline"]) > 36 else ''}>{_e(content["hero_headline"])}</h1>
         <p class="lede">{_e(content["hero_subheadline"])}</p>
         <div class="actions">{hero_actions}</div>
       </div>
@@ -357,7 +359,7 @@ def render_site(
     <div class="wrap contact-grid">
       <div>
         <h2 id="contact-title">{_e(content.get("contact_headline") or "Get in touch")}</h2>
-        <p>{_e(content.get("contact_text") or f"Tell {name} what you need and they will get back to you.")}</p>
+        <p>{_e(content.get("contact_text") or "Tell us what the job is and where you are.")}</p>
       </div>
       <div class="contact-box">
         <div class="contact-actions">{''.join(contact_rows)}</div>
@@ -433,6 +435,7 @@ nav a:hover{{color:{t.text}}}
 .kicker{{display:flex;align-items:center;gap:.75rem;font-weight:700;color:{t.muted};font-size:.95rem;letter-spacing:.06em;text-transform:uppercase}}
 .kicker::before{{content:"";width:2.5rem;height:4px;background:{accent};flex:none}}
 .hero h1{{max-width:15ch}}
+.hero h1.long{{font-size:clamp(2.1rem,4.2vw,3.3rem);max-width:18ch}}
 .lede{{font-size:1.2rem;max-width:44ch;color:{t.muted}}}
 .actions{{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1.75rem}}
 .hero-photo{{margin:0}}
@@ -449,6 +452,8 @@ nav a:hover{{color:{t.text}}}
 @media (min-width:760px){{.service{{grid-template-columns:5fr 6fr;gap:3rem}}.service:nth-child(even){{grid-template-columns:6fr 5fr}}.service:nth-child(even) img{{order:2}}}}
 .num{{display:inline-block;font-weight:700;color:{t.muted};border-bottom:4px solid {accent};margin-bottom:.75rem;padding-bottom:.1rem}}
 .service p,.service-more p{{color:{t.muted};max-width:52ch;margin:0}}
+.service-link{{display:inline-block;margin-top:1rem;font-weight:700;text-decoration:none;border-bottom:3px solid {accent};padding-bottom:.1rem}}
+.service-link::after{{content:" →"}}
 .services-more{{display:grid;gap:2rem;margin-top:3rem;padding-top:2.5rem;border-top:1px solid {t.line}}}
 @media (min-width:760px){{.services-more{{grid-template-columns:repeat(auto-fit,minmax(16rem,1fr))}}}}
 .about-grid{{display:grid;gap:2.5rem}}
