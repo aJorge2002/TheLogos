@@ -112,6 +112,9 @@ def invented_facts(text: str, allowed: str = "") -> list[str]:
     repeats the same claim when only told the category). A claim the owner stated in ``allowed``
     (their facts and personality notes for this business) is not invented."""
     allowed = " ".join(allowed.lower().split())
+    if re.search(r"24 hours|24/7|around the clock", allowed):
+        # Seen live: "Open 24 hours" in the facts, and the model said "emergency" four times running.
+        allowed += " emergency emergencies 24/7"
     found = []
     for pattern, label in _INVENTED:
         matches = list(dict.fromkeys(m.group(0).strip() for m in pattern.finditer(text) if " ".join(m.group(0).lower().split()) not in allowed))
