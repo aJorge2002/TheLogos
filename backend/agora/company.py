@@ -286,21 +286,24 @@ class Company:
             raise DepartmentError(f"The model failed: {error}")
         return answer, model
 
-    async def ask_json(self, order: dict[str, Any], prompt: str, validate: Callable[[dict[str, Any]], dict[str, Any]]) -> tuple[dict[str, Any], str]:
-        """Strict JSON from the model: validated, one repair attempt with the error, then fail clearly."""
+    async def ask_json(
+        self, order: dict[str, Any], prompt: str, validate: Callable[[dict[str, Any]], dict[str, Any]], *, repairs: int = 1
+    ) -> tuple[dict[str, Any], str]:
+        """Strict JSON from the model: validated, up to ``repairs`` repair attempts with the error, then fail clearly."""
         answer, model = await self.ask(order, prompt)
-        try:
-            return validate(extract_json(answer)), model
-        except ValueError as exc:
-            problem = str(exc)
-        answer, model = await self.ask(
-            order,
-            f"That answer was not usable: {problem}\nReply again with the complete corrected JSON object only, following every rule above.",
-        )
-        try:
-            return validate(extract_json(answer)), model
-        except ValueError as exc:
-            raise DepartmentError(f"The model's answer was not usable twice in a row: {exc}") from None
+        for attempt in range(repairs + 1):
+            try:
+                return validate(extract_json(answer)), model
+            except ValueError as exc:
+                problem = str(exc)
+            if attempt == repairs:
+                break
+            answer, model = await self.ask(
+                order,
+                f"That answer was not usable: {problem}\nReply again with the complete corrected JSON object only, following every rule above.",
+            )
+        tries = "twice in a row" if repairs == 1 else f"{repairs + 1} times in a row"
+        raise DepartmentError(f"The model's answer was not usable {tries}: {problem}")
 
     async def release_model(self, department: str) -> None:
         """Unload the department's chat model where the provider can (Ollama), so the image model

@@ -16,6 +16,9 @@ each one's previous version is in its `versions/` folder and the fix is noted in
   with no email the phone is the main contact button.
 - **Phone previews were wrong**: headless Edge lays a 390 px window out at 518 px, so every
   "mobile" preview was a cropped wider page. Now a 390 px frame, cropped.
+- **The sites read as AI-made** (owner's verdict; market research confirmed the tells): a new
+  layout and copy rules modelled on real local trade sites (see DECISIONS), then every site rebuilt
+  through Web Studio.
 - **Three builds had failed** with `CL_OUT_OF_RESOURCES` making photos: the chat model was still
   holding the shared graphics memory. Web Studio now unloads it before photos and retries a failed
   photo once with both models unloaded.

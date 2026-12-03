@@ -73,6 +73,14 @@ Each entry: decision — reason. Newest first within each group.
 - **Photos get the graphics memory**: before the photos Web Studio asks Ollama to unload its chat
   model (`keep_alive: 0`), and a failed photo is tried once more with both models unloaded — the
   Arc 140V shares memory between them (CL_OUT_OF_RESOURCES seen live, 2026-12-02).
+- **Sites look like local businesses' sites, not AI templates** (market research 2026-12-02: AI
+  tells are equal glowing cards, icon trios, centred dark heroes and copy that fits any business;
+  real trade sites lead with the town, the trade and a big phone number). One layout: area top bar,
+  name as a wordmark, split hero with the phone as the main button, a strip of known facts,
+  numbered service rows with alternating photos, a local note beside "About us", a dark contact
+  band. No "Why choose" section. Copy that uses stock phrases ("tailored", "seamless", "expert",
+  "peace of mind", "all your … needs") is refused, and a known town must be named near the top.
+  Photos are prompted as candid phone shots on the job.
 - **Phone previews are framed**: headless Edge will not lay out narrower than ~518 px, so the phone
   preview renders the page in a 390 px iframe and crops to it.
 - **Sites are single self-contained files**: inline CSS, system fonts, local JPEGs (≤ 1600 px),

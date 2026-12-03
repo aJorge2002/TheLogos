@@ -36,10 +36,15 @@ from backend.agora.sitebuilder import THEMES, accent_from_colors, choose_theme, 
 log = logging.getLogger("logos.agora.web_studio")
 
 PHOTO_SLOTS = ("hero", "service1", "service2", "service3")
+# The copy has many checks, and seen live an 8B model's single repair fixed one problem and made
+# another ("Experts", then "emergencies"). A few more tries cost a minute; a failed build costs a retry.
+COPY_REPAIRS = 3
 PHOTO_MAX_WIDTH = 1600
 PHOTO_NEGATIVE = (
     "text, letters, words, logo, signage, website, web page, user interface, screenshot, banner, menu bar, watermark, "
-    "blurry, low quality, distorted, deformed, extra fingers, bad anatomy"
+    "blurry, low quality, distorted, deformed, extra fingers, bad anatomy, "
+    "stock photo, posed, smiling at camera, glossy, oversaturated, HDR, dramatic lighting, studio lighting, cinematic, "
+    "phone, smartphone, holding a phone, mobile phone"
 )
 SITE_FILES = ("index.html", "images", "preview.png", "preview-mobile.png", "site.json", "README.txt")
 EDGE_CANDIDATES = (
@@ -73,6 +78,15 @@ _RESEARCH = re.compile(
     re.I,
 )
 
+# Phrases that would fit any business: the clearest sign of AI-written copy (seen live on every site:
+# "expert care", "tailored to your needs", "seamless integration", "attention to detail").
+_STOCK = re.compile(
+    r"\b(tailored|seamless(ly)?|solutions|experts?|expertise|top[- ]notch|comprehensive|peace of mind|attention to detail|"
+    r"quality craftsmanship|dedicated to|committed to|commitment to|pride ourselves|hassle[- ]free|one[- ]stop|"
+    r"state[- ]of[- ]the[- ]art|cutting[- ]edge|unparalleled|second to none|look no further|elevate|robust|"
+    r"above and beyond|exceed(s|ing)? (your )?expectations|all (of )?your [\w -]{0,25}needs)\b",
+    re.I,
+)
 
 # --- validation of the model's answers ------------------------------------------------------------
 
@@ -111,16 +125,27 @@ def research_notes(text: str) -> list[str]:
     return list(dict.fromkeys(m.group(0) for m in _RESEARCH.finditer(text)))[:4]
 
 
-def make_copy_validator(allowed: str = ""):
-    """``validate_copy`` that accepts the claims the owner stated about this business."""
+def stock_phrases(text: str) -> list[str]:
+    """Phrases that would fit any business, the clearest sign of AI-written copy (refused)."""
+    return list(dict.fromkeys(m.group(0) for m in _STOCK.finditer(text)))[:5]
+
+
+def towns(location: str) -> list[str]:
+    """The places in a prospect's location ("Palm Beach Gardens / Lake Park" → both)."""
+    return [t.strip() for t in re.split(r"[/;,]| and | & ", location or "") if len(t.strip()) > 2]
+
+
+def make_copy_validator(allowed: str = "", location: str = ""):
+    """``validate_copy`` that accepts the claims the owner stated about this business, and asks
+    for the town by name when it is known."""
 
     def validate(data: dict[str, Any]) -> dict[str, Any]:
-        return validate_copy(data, allowed)
+        return validate_copy(data, allowed, location)
 
     return validate
 
 
-def validate_copy(data: dict[str, Any], allowed: str = "") -> dict[str, Any]:
+def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -> dict[str, Any]:
     content: dict[str, Any] = {
         "business_name": _text(data.get("business_name"), "business_name", 120),
         "tagline": _text(data.get("tagline"), "tagline", 120),
@@ -133,10 +158,14 @@ def validate_copy(data: dict[str, Any], allowed: str = "") -> dict[str, Any]:
         "seo_title": _text(data.get("seo_title"), "seo_title", 70),
         "seo_description": _text(data.get("seo_description"), "seo_description", 170),
     }
+    if len(content["hero_subheadline"].split()) < 6:
+        raise ValueError("hero_subheadline must be a full sentence of at least 6 words")  # seen live: "Pool repair and maintenance"
     if len(content["hero_headline"].split()) > 8:
         raise ValueError("hero_headline must be at most 8 words")
     if content["tagline"].strip(" .!").lower() == content["hero_headline"].strip(" .!").lower():
-        raise ValueError("the tagline must say something different from the hero_headline")  # seen live: the same line twice
+        # Seen live: the same line twice, and an 8B model repeats it after being told. The tagline is
+        # only a small line in the footer, so the subheadline stands in rather than failing the build.
+        content["tagline"] = content["hero_subheadline"][:120]
     services = data.get("services")
     if not isinstance(services, list) or not 3 <= len(services) <= 4:
         raise ValueError("services must be a list of 3 or 4 items")
@@ -149,17 +178,22 @@ def validate_copy(data: dict[str, Any], allowed: str = "") -> dict[str, Any]:
     # Each photo is described next to its own service, so the photos follow the services (seen live:
     # four prompts in a separate list came in another order, and "Roof leak repairs" showed pavers).
     prompts = [_text(data.get("hero_image_prompt"), "hero_image_prompt", 600)]
-    prompts += [_text(s.get("image_prompt"), "services.image_prompt", 600) for s in services]
-    reasons = data.get("reasons")
-    if not isinstance(reasons, list) or len(reasons) != 3:
-        raise ValueError("reasons must be a list of exactly 3 items")
-    content["reasons"] = []
-    for r in reasons:
-        if isinstance(r, str):
-            r = {"title": r.split(".")[0][:60], "text": r}
-        if not isinstance(r, dict):
-            raise ValueError("each reason needs a title and a text")
-        content["reasons"].append({"title": _text(r.get("title"), "reasons.title", 60), "text": _text(r.get("text"), "reasons.text", 240)})
+    # Seen live: an 8B model sometimes leaves a service's image_prompt out, twice in a row. The
+    # service's own words describe its photo well enough, and keep it on the right card.
+    prompts += [
+        _text(s.get("image_prompt"), "services.image_prompt", 600, required=False)
+        or _text(f"{s.get('title')}: {s.get('description')}", "services.image_prompt", 600)
+        for s in services
+    ]
+    # Seen live: a "Why choose" row of three reasons was the most template-like part of the page.
+    # Instead: a few short facts for the strip under the hero, and a note about the work in this area.
+    highlights = data.get("highlights")
+    if not isinstance(highlights, list) or not 2 <= len(highlights) <= 4:
+        raise ValueError("highlights must be a list of 2 to 4 short items")
+    content["highlights"] = [_text(h, "highlights", 40) for h in highlights]
+    if any(len(h.split()) > 6 for h in content["highlights"]):
+        raise ValueError("each highlight is at most 6 words")
+    content["local_note"] = _text(data.get("local_note"), "local_note", 420)
     faqs = data.get("faqs")
     if not isinstance(faqs, list) or len(faqs) != 3:
         raise ValueError("faqs must be a list of exactly 3 items")
@@ -176,6 +210,17 @@ def validate_copy(data: dict[str, Any], allowed: str = "") -> dict[str, Any]:
         raise ValueError("each image prompt must be a full photographic description of 10-25 words, not a label")
 
     words = json.dumps({k: v for k, v in content.items() if k != "image_prompts"}, ensure_ascii=False)
+    stock = stock_phrases(words)
+    if stock:
+        raise ValueError(
+            "the copy uses stock phrases that would fit any business (" + ", ".join(f"'{w}'" for w in stock) + "). Rewrite "
+            "those sentences the way the owner would say them to a neighbour: name the actual thing (shingles, fronds, "
+            "breaker panels, the town) instead"
+        )
+    places = towns(location)
+    top = " ".join([content["hero_headline"], content["hero_subheadline"], content["local_note"]]).lower()
+    if places and not any(place.lower() in top for place in places):
+        raise ValueError(f"name the town ({' or '.join(places)}) in the hero_subheadline or the local_note")
     leaked = research_notes(words)
     if leaked:
         raise ValueError(
@@ -237,7 +282,11 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         lines += [f"This is a revision. Fix this: {revision}", ""]
     lines += [
         "Rules:",
-        "- Write warmly and concretely for this trade; plain English, no hype.",
+        "- Write the way the owner would talk to a neighbour: short sentences, concrete nouns (shingles, fronds, breaker panels,",
+        "  the town's name), no stacked adjectives. If a sentence would still make sense on a competitor's site, rewrite it.",
+        "- Never use stock phrases: tailored, seamless, solutions, expert/expertise, top-notch, comprehensive, peace of mind,",
+        "  attention to detail, quality craftsmanship, dedicated to, we pride ourselves, hassle-free, one-stop, 'all your ... needs'.",
+        "- Headlines in sentence case (not Title Case). At most one dash in the whole page.",
         "- NEVER invent facts beyond the ones listed above: no founding year or years in business, no awards, reviews, ratings or testimonials, no prices,",
         "  no licences/certifications/insurance claims, no phone numbers, no guarantees, no '24/7' or 'same-day', no rankings.",
         "- The facts may include our research notes about the lead (listings, how valuable the job is, published emails, licence",
@@ -246,18 +295,24 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         "- Describe services this trade typically offers, without promising specifics.",
         "- The hero headline names a benefit for the customer (not 'Welcome to ...'); the tagline is different from it.",
         "- Calls to action invite contact (e.g. 'Get in touch', 'Ask about a cake'), never 'Order now', 'Book now' or 'Visit us'.",
-        "- If the location is unknown, area_served is an empty string and you do not name a town anywhere.",
+        "- If the location is known, the hero_subheadline names the town. If it is unknown, area_served is an empty string and",
+        "  you do not name a town anywhere.",
+        "- highlights: 2-4 short facts for a strip under the headline (max 6 words each), taken from what we know: the services,",
+        "  the town, a language they speak, family-owned. Never anything we were not told.",
+        "- local_note: 2-3 sentences about doing this work where they are (the climate, the kind of homes, what tends to go",
+        "  wrong) — general knowledge about the trade and the area, not claims about this business.",
         "- FAQs: general questions about the work itself (what it involves, how to start). NOT about delivery, opening hours,",
         "  prices, booking, payment or location; answers stay general and invite them to get in touch.",
         "- Photos: hero_image_prompt for the top of the page, and each service's own image_prompt showing that service.",
-        "  Realistic photos of the work or the place, natural light, no people's faces in close-up, and NO text, signs, letters",
-        "  or logos in the image. They show what the business's name says it works on (palm trees for a palm tree service).",
+        "  Plain, candid photos of the actual work: ordinary daylight, real",
+        "  materials, no posed people, no faces in close-up, and NO text, signs, letters or logos in the image.",
+        "  They show what the business's name says it works on (palm trees for a palm tree service).",
         "",
         "Reply with JSON only, exactly these keys:",
         '{"business_name": "", "tagline": "<max 8 words>", "hero_headline": "<max 8 words>", "hero_subheadline": "<1 sentence>",',
         ' "hero_image_prompt": "<hero photo: 10-25 words describing the scene>",',
         ' "services": [{"title": "", "description": "<2 sentences>", "image_prompt": "<photo of this service: 10-25 words>"}, ... 3 or 4 items],',
-        ' "reasons": [{"title": "", "text": "<1 sentence>"}, ... exactly 3],',
+        ' "highlights": ["<max 6 words>", ... 2 to 4 items], "local_note": "<2-3 sentences>",',
         ' "about": "<one paragraph, 3-4 sentences, no invented facts>", "area_served": "",',
         ' "faqs": [{"question": "", "answer": ""}, ... exactly 3],',
         ' "cta_primary": "<2-4 words>", "cta_secondary": "<2-4 words>",',
@@ -477,7 +532,8 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
         company.progress(order, "Writing the copy")
         allowed = f"{prospect.get('facts') or ''} {prospect.get('personality') or ''}"
         content, model = await company.ask_json(
-            order, copy_prompt(prospect, category, theme.label, brief["design_notes"], revision), make_copy_validator(allowed)
+            order, copy_prompt(prospect, category, theme.label, brief["design_notes"], revision), make_copy_validator(allowed, prospect["location"] or ""),
+            repairs=COPY_REPAIRS,
         )
         company.progress(order, "Copy written", copy=content, model=model)
     content = order["result"]["copy"]
@@ -515,7 +571,8 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
             company.progress(order, f"Photos {i + 1} of {len(PHOTO_SLOTS)}")
             subject = category if slot == "hero" else f"{category}: {content['services'][i - 1]['title'].lower()}"
             # Seen live: "a photograph for a website" makes the model paint a web page with fake text.
-            prompt = f"Realistic photograph, {subject}. {content['image_prompts'][i]}. Natural light, high detail, real-world scene"
+            # Seen live: "taken on a phone" put a phone in every worker's hand.
+            prompt = f"Candid documentary photo of a real job, {subject}. {content['image_prompts'][i]}. Ordinary daylight, unposed, true-to-life colours"
             request = ImageRequest(prompt=prompt, negative_prompt=PHOTO_NEGATIVE, size="banner" if slot == "hero" else "landscape", quality="standard")
             try:
                 try:
@@ -553,7 +610,9 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
         profile = company.profile()
         credit = f"Site by {profile['agency_name']}" if profile["agency_name"] else ""
         facts = {"name": name, "location": prospect["location"], "phone": prospect["phone"], "email": prospect["email"]}
-        page = render_site(content, facts, theme_key=brief["theme"], accent=brief["accent"], schema_type=brief["schema"], images=photos, credit=credit)
+        page = render_site(
+            content, facts, theme_key=brief["theme"], accent=brief["accent"], schema_type=brief["schema"], images=photos, credit=credit, trade=category
+        )
         (folder / "index.html").write_text(page, encoding="utf-8")
         company.audit(order, "write_site", {"folder": str(folder), "file": "index.html"}, result=f"{len(page):,} characters")
         company.progress(order, "Page built", built=True)

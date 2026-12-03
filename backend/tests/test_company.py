@@ -13,7 +13,7 @@ from backend.agora import outreach
 from backend.agora.company import DepartmentError, extract_json
 from backend.agora.orders import load_profile, save_profile
 from backend.agora.sitebuilder import DARK_ACCENTS, LIGHT_ACCENTS, THEMES, choose_theme, contrast, on_accent, render_site
-from backend.agora.webstudio import invented_facts, site_folder, slugify, validate_copy
+from backend.agora.webstudio import invented_facts, make_copy_validator, site_folder, slugify, validate_copy
 from backend.app import create_app
 from backend.config import AppConfig
 from backend.mnemosyne.store import SCHEMA_VERSION, Mnemosyne
@@ -36,11 +36,8 @@ COPY = {
         {"title": "Celebration cakes", "description": "Cakes made to order for birthdays and gatherings. Tell us what you have in mind.",
          "image_prompt": "a simple decorated celebration cake on a stand"},
     ],
-    "reasons": [
-        {"title": "Made by hand", "text": "Everything is shaped and baked in our own kitchen."},
-        {"title": "Small batches", "text": "We bake little and often, so it is fresh."},
-        {"title": "Friendly counter", "text": "Ask us anything about what is on the shelf today."},
-    ],
+    "highlights": ["Baked by hand", "Small batches", "Cakes to order"],
+    "local_note": "Bread goes stale fast, so we bake little and often. Whatever is on the shelf came out of the oven that morning.",
     "about": "Crumb & Co is a neighbourhood bakery. We bake bread, pastries and cakes by hand. Drop in and say hello.",
     "area_served": "",
     "faqs": [
@@ -218,7 +215,7 @@ def test_themes_keep_text_readable():
         assert contrast(theme.muted, theme.bg) >= 4.5, theme.key
         assert contrast(theme.muted, theme.surface) >= 4.5, theme.key
         assert contrast(theme.footer_text, theme.footer_bg) >= 4.5, theme.key
-        accents = DARK_ACCENTS if theme.dark else LIGHT_ACCENTS
+        accents = DARK_ACCENTS if theme.bright_accents else LIGHT_ACCENTS
         for name, accent in accents.items():
             assert contrast(accent, on_accent(theme)) >= 4.5, (theme.key, name)
 
@@ -250,7 +247,9 @@ def test_page_makes_no_external_requests_and_marks_unknowns():
     assert "tel:" not in html and "mailto:" not in html  # no click-to-call or email without known details
     data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S).group(1))
     assert data["@type"] == "Bakery" and "telephone" not in data and "address" not in data
-    assert '<meta name="viewport"' in html and 'alt="Daily bread"' in html and 'lang="en"' in html
+    assert '<meta name="viewport"' in html and 'alt="sourdough loaves cooling on a wooden rack"' in html and 'lang="en"' in html
+    # Seen live: the page read as AI-made. No icon trio, no "Why choose"; the known facts and a local note instead.
+    assert "Why choose" not in html and "Cakes to order" in html and "we bake little and often" in html
     assert "Site by PB" in html and "&amp;" in html  # escaped
 
 
@@ -258,12 +257,16 @@ def test_page_uses_known_contacts():
     html = page(phone="0113 496 0000", email="hello@crumb.example", location="Leeds")
     assert 'href="tel:01134960000"' in html and 'href="mailto:hello@crumb.example"' in html
     assert "call-bar" in html
+    hero = html[html.index('class="hero"'):html.index('id="services"')]
+    assert "Call 0113 496 0000" in hero and "Leeds" in hero  # the number and the town up front
     # On phones the call bar does the header button's job (seen live: the button wrapped onto two lines).
     assert 'class="btn btn-primary btn-small header-call"' in html and ".header-call{display:none}" in html
     data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S).group(1))
     assert (data["telephone"], data["email"], data["address"]) == ("0113 496 0000", "hello@crumb.example", "Leeds")
-    # With no email, calling is the main way to get in touch.
-    assert '<a class="btn btn-primary" href="tel:01134960000">' in page(phone="0113 496 0000")
+    # The phone leads wherever it is known; email is the second choice.
+    contact = html[html.index('id="contact"'):]
+    assert contact.index("tel:") < contact.index("mailto:") and '<a class="btn btn-ghost" href="mailto:' in contact
+    assert '<a class="btn btn-primary btn-big" href="mailto:' in page(email="hello@crumb.example")
 
 
 def test_copy_validation_refuses_invented_facts():
@@ -273,8 +276,9 @@ def test_copy_validation_refuses_invented_facts():
             validate_copy({**COPY, "about": bad})
     with pytest.raises(ValueError, match="8 words"):
         validate_copy({**COPY, "hero_headline": "one two three four five six seven eight nine"})
-    with pytest.raises(ValueError, match="tagline"):
-        validate_copy({**COPY, "tagline": "Bread worth getting up for!"})
+    with pytest.raises(ValueError, match="hero_subheadline"):
+        validate_copy({**COPY, "hero_subheadline": "Pool repair and maintenance"})
+    assert validate_copy({**COPY, "tagline": "Bread worth getting up for!"})["tagline"] == COPY["hero_subheadline"]
     with pytest.raises(ValueError, match="image prompt"):
         validate_copy({**COPY, "services": [{**s, "image_prompt": "installation"} for s in COPY["services"]]})
     with pytest.raises(ValueError, match="hero_image_prompt"):
@@ -283,10 +287,21 @@ def test_copy_validation_refuses_invented_facts():
     # wrote the four prompts in another order, and "Roof leak repairs" got a photo of pavers).
     assert validate_copy(COPY)["image_prompts"] == [COPY["hero_image_prompt"], *(s["image_prompt"] for s in COPY["services"])]
     assert "image_prompt" not in validate_copy(COPY)["services"][0]
+    missing = {**COPY, "services": [{k: v for k, v in s.items() if k != "image_prompt"} for s in COPY["services"]]}
+    assert validate_copy(missing)["image_prompts"][1].startswith("Daily bread: Sourdough and tin loaves")
     # Seen live: invented history and qualifications.
     for bad in ("Built on generations of roofing knowledge.", "Trained electricians with a focus on safety."):
         with pytest.raises(ValueError, match="facts nobody gave you"):
             validate_copy({**COPY, "about": bad})
+    # Seen live: copy that would fit any business ("cover the logo" test).
+    for stock in ("Tailored solutions for every home.", "Expert care you can count on.", "We handle all your roofing needs.", "Seamless integration with your home."):
+        with pytest.raises(ValueError, match="stock phrases"):
+            validate_copy({**COPY, "about": stock})
+    # With a known town, the top of the page or the local note names it.
+    leeds = make_copy_validator("", "Leeds / Headingley")
+    with pytest.raises(ValueError, match="town"):
+        leeds(COPY)
+    assert leeds({**COPY, "hero_subheadline": "Loaves and cakes made by hand in Headingley."})["hero_subheadline"]
     # Seen live: our research notes on the page. They are refused even when they are in the facts.
     notes = "High-value work, published email and named president; listing updated October 22. No independent website."
     for leak in ("Electrical services for high-value projects.", "Reach us through our published email.", "Our updated listing shows our commitment."):
@@ -332,10 +347,10 @@ def test_build_from_a_name_makes_a_site_and_hands_off_to_outreach(app, company, 
     assert len(app.state.images.requests) == 4
     assert app.state.images.requests[0].size == "banner"
     assert "bakery: daily bread" in app.state.images.requests[1].prompt and "website" not in app.state.images.requests[1].prompt
-    assert "sourdough loaves" in app.state.images.requests[1].prompt and "croissants" in app.state.images.requests[2].prompt
+    assert "phone" not in app.state.images.requests[1].prompt and "sourdough loaves" in app.state.images.requests[1].prompt and "croissants" in app.state.images.requests[2].prompt
     copy_prompt = next(p for p in provider.prompts if "You write the copy" in p)
     assert "research notes" in copy_prompt and "what the business's name says" in copy_prompt
-    assert "user interface" in app.state.images.requests[1].negative_prompt
+    assert "user interface" in app.state.images.requests[1].negative_prompt and "holding a phone" in app.state.images.requests[1].negative_prompt
     record = json.loads((folder / "site.json").read_text(encoding="utf-8"))
     assert record["theme"] == "editorial" and record["category"] == "bakery"
     assert any("assumed 'bakery'" in note for note in record["assumptions"])
@@ -390,7 +405,8 @@ def test_invalid_copy_is_repaired_once_then_fails_clearly(app, company, provider
     provider.copy = {**COPY, "about": "Award-winning since 1998."}
     other = company.build("Northside HVAC")
     failed = run(company, other["id"])
-    assert failed["status"] == "failed" and "not usable twice" in failed["error"] and "awards" in failed["error"]
+    assert failed["status"] == "failed" and "not usable 4 times" in failed["error"] and "awards" in failed["error"]
+    assert sum("That answer was not usable" in p for p in provider.prompts) == 1 + 3  # the copy gets three repairs
 
 
 def test_an_interrupted_build_resumes_at_its_phase(app, company, provider, config):
