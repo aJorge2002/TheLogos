@@ -253,6 +253,16 @@ def test_page_makes_no_external_requests_and_marks_unknowns():
     assert "Site by PB" in html and "&amp;" in html  # escaped
 
 
+def test_services_without_a_photo_sit_together_and_highlights_start_capitalised():
+    content = validate_copy({**COPY, "highlights": ["pool repairs", "tile & coping"]})
+    html = render_site(content, {"name": "Crumb & Co Bakery", "location": "", "phone": "", "email": ""},
+                       theme_key="editorial", accent="#9a3412", schema_type="Bakery",
+                       images={"hero": "images/hero.jpg", "service1": "images/service1.jpg"})
+    # Seen live: a lone photo-less row after the photo rows looked unfinished.
+    assert 'class="services-more"' in html and "no-photo" not in html.split('class="services-more"')[0].split('class="services"')[1]
+    assert "<li>Pool repairs</li>" in html and "<li>Tile &amp; coping</li>" in html
+
+
 def test_page_uses_known_contacts():
     html = page(phone="0113 496 0000", email="hello@crumb.example", location="Leeds")
     assert 'href="tel:01134960000"' in html and 'href="mailto:hello@crumb.example"' in html

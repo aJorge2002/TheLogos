@@ -240,16 +240,18 @@ def render_site(
         else ""
     )
     highlights = content.get("highlights") or [s["title"] for s in services][:4]
-    strip = "".join(f"<li>{_e(h)}</li>" for h in highlights)
+    strip = "".join(f"<li>{_e(h[:1].upper() + h[1:])}</li>" for h in highlights)  # seen live: "pool repairs"
 
-    rows = []
+    rows, more = [], []
     for i, service in enumerate(services, start=1):
         image = images.get(f"service{i}")
-        figure = f'<img src="{_e(image)}" alt="{_e(alt(i, service["title"]))}" loading="lazy" width="800" height="600">' if image else ""
-        rows.append(
-            f'<article class="service{"" if image else " no-photo"}">{figure}<div class="service-text">'
-            f'<span class="num">{i:02d}</span><h3>{_e(service["title"])}</h3><p>{_e(service["description"])}</p></div></article>'
-        )
+        text = f'<span class="num">{i:02d}</span><h3>{_e(service["title"])}</h3><p>{_e(service["description"])}</p>'
+        if image:
+            figure = f'<img src="{_e(image)}" alt="{_e(alt(i, service["title"]))}" loading="lazy" width="800" height="600">'
+            rows.append(f'<article class="service">{figure}<div class="service-text">{text}</div></article>')
+        else:  # seen live: a lone photo-less row after the photo rows looked unfinished
+            more.append(f'<article class="service-more">{text}</article>')
+    services_html = f'<div class="services">{"".join(rows)}</div>' + (f'<div class="services-more">{"".join(more)}</div>' if more else "")
 
     local_note = content.get("local_note") or ""
     local_block = (
@@ -329,7 +331,7 @@ def render_site(
   <section class="section" id="services" aria-labelledby="services-title">
     <div class="wrap">
       <h2 id="services-title">What we do</h2>
-      <div class="services">{''.join(rows)}</div>
+      {services_html}
     </div>
   </section>
 
@@ -444,9 +446,11 @@ nav a:hover{{color:{t.text}}}
 .services{{display:grid;gap:3rem;margin-top:2.25rem}}
 .service{{display:grid;gap:1.25rem;align-items:center}}
 .service img{{width:100%;height:auto;aspect-ratio:3/2;object-fit:cover;border-radius:{t.radius}}}
-@media (min-width:760px){{.service{{grid-template-columns:5fr 6fr;gap:3rem}}.service:nth-child(even){{grid-template-columns:6fr 5fr}}.service:nth-child(even) img{{order:2}}.service.no-photo{{grid-template-columns:1fr}}}}
+@media (min-width:760px){{.service{{grid-template-columns:5fr 6fr;gap:3rem}}.service:nth-child(even){{grid-template-columns:6fr 5fr}}.service:nth-child(even) img{{order:2}}}}
 .num{{display:inline-block;font-weight:700;color:{t.muted};border-bottom:4px solid {accent};margin-bottom:.75rem;padding-bottom:.1rem}}
-.service p{{color:{t.muted};max-width:52ch;margin:0}}
+.service p,.service-more p{{color:{t.muted};max-width:52ch;margin:0}}
+.services-more{{display:grid;gap:2rem;margin-top:3rem;padding-top:2.5rem;border-top:1px solid {t.line}}}
+@media (min-width:760px){{.services-more{{grid-template-columns:repeat(auto-fit,minmax(16rem,1fr))}}}}
 .about-grid{{display:grid;gap:2.5rem}}
 @media (min-width:860px){{.about-grid{{grid-template-columns:1fr 1fr;gap:4rem}}.about-grid.single{{grid-template-columns:1fr;max-width:780px}}}}
 .area{{color:{t.muted}}}
