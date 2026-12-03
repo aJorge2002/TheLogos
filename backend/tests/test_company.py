@@ -1,6 +1,7 @@
 """Agora as a company: work orders, handoffs, Web Studio, Outreach, the Floor."""
 
 import json
+import sys
 import re
 import time
 
@@ -120,6 +121,9 @@ class FakeEngine:
         self.unloads += 1
 
     async def generate(self, request):
+        # A retry made while the last failure is still being handled keeps its traceback, and with it the
+        # failed run's pipelines: the graphics memory cannot be freed (seen live: the retry always failed too).
+        self.retried_inside_except = getattr(self, "retried_inside_except", False) or sys.exc_info()[0] is not None
         if self.fail_at is not None and len(self.requests) == self.fail_at:
             self.fail_times -= 1
             if self.fail_times <= 0:
@@ -480,6 +484,7 @@ def test_a_failed_photo_is_tried_again_with_the_gpu_freed(app, company, provider
     done = run(company, order["id"])
     assert done["status"] == "done", done["error"]
     assert len(app.state.images.requests) == 4 and app.state.images.unloads == 1
+    assert not app.state.images.retried_inside_except
     assert len(released) == 2  # before the photos, and again before the retry
 
 

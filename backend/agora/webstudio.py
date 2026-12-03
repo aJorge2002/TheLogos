@@ -597,19 +597,27 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
             # Seen live: "taken on a phone" put a phone in every worker's hand.
             prompt = f"Candid documentary photo of a real job, {subject}. {content['image_prompts'][i]}. Ordinary daylight, unposed, true-to-life colours"
             request = ImageRequest(prompt=prompt, negative_prompt=PHOTO_NEGATIVE, size="banner" if slot == "hero" else "landscape", quality="standard")
+            failure = None
             try:
+                generated = await engine.generate(request)
+            except GenerationStopped:
+                raise
+            except Exception as exc:
+                failure = str(exc)
+            if failure is not None:
+                # Once more, with the graphics memory freed. Outside the except block: the live traceback
+                # holds the failed run's pipelines, and the memory cannot be freed while it exists (seen live:
+                # CL_OUT_OF_RESOURCES on every retry).
+                log.warning("Photo %d failed (%s); freeing graphics memory and trying again", i + 1, failure)
+                if hasattr(engine, "unload"):
+                    await anyio.to_thread.run_sync(engine.unload)
+                await company.release_model(order["department"])
                 try:
                     generated = await engine.generate(request)
                 except GenerationStopped:
                     raise
-                except Exception as exc:  # once more, with the graphics memory freed
-                    log.warning("Photo %d failed (%s); freeing graphics memory and trying again", i + 1, exc)
-                    if hasattr(engine, "unload"):
-                        await anyio.to_thread.run_sync(engine.unload)
-                    await company.release_model(order["department"])
-                    generated = await engine.generate(request)
-            except Exception as exc:
-                raise DepartmentError(f"Photo {i + 1} could not be made: {exc}") from None
+                except Exception as exc:
+                    raise DepartmentError(f"Photo {i + 1} could not be made: {exc}") from None
             relative = f"images/{slot}.jpg"
             await anyio.to_thread.run_sync(save_photo, generated.image, folder / relative)
             photos[slot] = relative
