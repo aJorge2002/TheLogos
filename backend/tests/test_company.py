@@ -312,6 +312,13 @@ def test_copy_validation_refuses_invented_facts():
     with pytest.raises(ValueError, match="town"):
         leeds(COPY)
     assert leeds({**COPY, "hero_subheadline": "Loaves and cakes made by hand in Headingley."})["hero_subheadline"]
+    # Seen live: a subheadline that was only the town names.
+    with pytest.raises(ValueError, match="hero_subheadline"):
+        make_copy_validator("", "Palm Beach Gardens / Lake Park")({**COPY, "hero_subheadline": "Palm Beach Gardens & Lake Park, too"})
+    # Seen live: "How long does it take? A few days." Nobody said how long jobs take.
+    for slow in ("Most jobs take a few days.", "We finish within 2 weeks.", "Done in three hours."):
+        with pytest.raises(ValueError, match="how long"):
+            validate_copy({**COPY, "about": slow})
     # Seen live: our research notes on the page. They are refused even when they are in the facts.
     notes = "High-value work, published email and named president; listing updated October 22. No independent website."
     for leak in ("Electrical services for high-value projects.", "Reach us through our published email.", "Our updated listing shows our commitment."):
@@ -357,7 +364,7 @@ def test_build_from_a_name_makes_a_site_and_hands_off_to_outreach(app, company, 
         assert photo.width == 1600 and photo.format == "JPEG"
     assert len(app.state.images.requests) == 4
     assert app.state.images.requests[0].size == "banner"
-    assert "bakery: daily bread" in app.state.images.requests[1].prompt and "website" not in app.state.images.requests[1].prompt
+    assert "real job, daily bread." in app.state.images.requests[1].prompt and "website" not in app.state.images.requests[1].prompt
     assert "phone" not in app.state.images.requests[1].prompt and "sourdough loaves" in app.state.images.requests[1].prompt and "croissants" in app.state.images.requests[2].prompt
     copy_prompt = next(p for p in provider.prompts if "You write the copy" in p)
     assert "research notes" in copy_prompt and "what the business's name says" in copy_prompt
@@ -460,6 +467,15 @@ def test_a_failed_photo_is_tried_again_with_the_gpu_freed(app, company, provider
     assert done["status"] == "done", done["error"]
     assert len(app.state.images.requests) == 4 and app.state.images.unloads == 1
     assert len(released) == 2  # before the photos, and again before the retry
+
+
+def test_service_photos_show_the_service_not_the_whole_trade(app, company):
+    # Seen live: "Roofing & handyman: paver replacement" put the pavers and a bathroom sink on a roof.
+    order = company.build("Crumb & Co Bakery")
+    run(company, order["id"])
+    prompts = [r.prompt for r in app.state.images.requests]
+    assert "Candid documentary photo of a real job, daily bread." in prompts[1]
+    assert all(p.split(".")[0].count(":") == 0 for p in prompts[1:])
 
 
 def test_rebuild_keeps_the_previous_version(app, company, config, client):

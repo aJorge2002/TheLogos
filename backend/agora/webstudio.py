@@ -67,6 +67,8 @@ _INVENTED = [
     (re.compile(r"\+?\d[\d\s().-]{7,}\d"), "a phone number"),
     (re.compile(r"\b(guarantee|guaranteed|24/7|same[- ]day|free (quote|estimate|delivery|consultation)s?)\b", re.I), "promises about service terms"),
     (re.compile(r"\b((free|home|local|same[- ]day|next[- ]day) delivery|delivery (service|area|options?|available)|offer delivery|we deliver|deliver(ed|s)? (to|right to|straight to) (you|your)|opening hours|open (daily|every|from|until)|family[- ](run|owned)|our (team|staff) of|permanent home|new location|locally[- ]sourced|local (ingredients|producers|suppliers|farms?)|organic|eco[- ]friendly|sustainab(le|ly|ility)|emergenc(y|ies)|call[- ]outs?|responds? (promptly|quickly|fast))\b", re.I), "details about how they operate"),
+    # Seen live: "How long does bathroom remodeling take? A few days."
+    (re.compile(r"\b(a few|several|a couple of|\d+|one|two|three|four|five|six|seven|ten)\s+(hours?|days?|weeks?|months?)\b", re.I), "how long jobs take"),
     (re.compile(r"(#1\b|\bnumber one\b|\bbest in (town|the area|the city|the region)\b|\b(market|industry)[- ]leading\b)", re.I), "rankings"),
 ]
 
@@ -217,13 +219,19 @@ def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -
     if stock:
         raise ValueError(
             "the copy uses stock phrases that would fit any business (" + ", ".join(f"'{w}'" for w in stock) + "). Rewrite "
-            "those sentences the way the owner would say them to a neighbour: name the actual thing (shingles, fronds, "
-            "breaker panels, the town) instead"
+            "those sentences the way the owner would say them to a neighbour: name the actual things this business works on "
+            "(from the facts and the services) and the town instead"
         )
     places = towns(location)
     top = " ".join([content["hero_headline"], content["hero_subheadline"], content["local_note"]]).lower()
     if places and not any(place.lower() in top for place in places):
         raise ValueError(f"name the town ({' or '.join(places)}) in the hero_subheadline or the local_note")
+    rest = content["hero_subheadline"].lower()
+    for place in places:
+        rest = rest.replace(place.lower(), " ")
+    if len([w for w in re.findall(r"[a-z]{2,}", rest) if w not in {"and", "in", "too", "the", "of", "around"}]) < 3:
+        # Seen live: "Palm Beach Gardens & Lake Park".
+        raise ValueError("hero_subheadline must say what you do, not only the town names")
     leaked = research_notes(words)
     if leaked:
         raise ValueError(
@@ -285,8 +293,8 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         lines += [f"This is a revision. Fix this: {revision}", ""]
     lines += [
         "Rules:",
-        "- Write the way the owner would talk to a neighbour: short sentences, concrete nouns (shingles, fronds, breaker panels,",
-        "  the town's name), no stacked adjectives. If a sentence would still make sense on a competitor's site, rewrite it.",
+        "- Write the way the owner would talk to a neighbour: short sentences, concrete nouns (the actual things this business",
+        "  works on, and the town's name), no stacked adjectives. If a sentence would still make sense on a competitor's site, rewrite it.",
         "- Never use stock phrases: tailored, seamless, solutions, expert/expertise, top-notch, comprehensive, peace of mind,",
         "  attention to detail, quality craftsmanship, dedicated to, we pride ourselves, hassle-free, one-stop, 'all your ... needs'.",
         "- Headlines in sentence case (not Title Case). At most one dash in the whole page.",
@@ -572,7 +580,8 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
                 await company.release_model(order["department"])
                 released = True
             company.progress(order, f"Photos {i + 1} of {len(PHOTO_SLOTS)}")
-            subject = category if slot == "hero" else f"{category}: {content['services'][i - 1]['title'].lower()}"
+            # Seen live: "Roofing & handyman: paver replacement" put the pavers and a bathroom sink on a roof.
+            subject = category if slot == "hero" else content["services"][i - 1]["title"].lower()
             # Seen live: "a photograph for a website" makes the model paint a web page with fake text.
             # Seen live: "taken on a phone" put a phone in every worker's hand.
             prompt = f"Candid documentary photo of a real job, {subject}. {content['image_prompts'][i]}. Ordinary daylight, unposed, true-to-life colours"
