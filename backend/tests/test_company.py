@@ -263,6 +263,19 @@ def test_services_without_a_photo_sit_together_and_highlights_start_capitalised(
     assert "<li>Pool repairs</li>" in html and "<li>Tile &amp; coping</li>" in html
 
 
+def test_the_copywriter_never_sees_our_research_notes():
+    # Seen live: "High-value electrical projects" in the facts, and the model repeated it four times running.
+    from backend.agora.webstudio import copy_prompt, customer_facts
+
+    facts = ("fan installation, lighting fixture installation. High-value electrical projects; 2026 listing refresh. "
+             "Name-and-town search found directory pages and unrelated namesakes' websites.")
+    assert customer_facts(facts) == ["fan installation, lighting fixture installation"]
+    assert customer_facts("Roofing. High-ticket trade, email and president identified; active license recorded October 9, 2026.") == ["Roofing"]
+    assert customer_facts("Pool repair; Repair work and named owners; Higher-value repairs; reviews shown as six months old") == ["Pool repair"]
+    prompt = copy_prompt({"name": "Wavelength Electric", "location": "", "facts": facts, "personality": ""}, "Electrician", "Bold trade", [])
+    assert "fan installation" in prompt and "High-value" not in prompt and "namesakes" not in prompt
+
+
 def test_page_uses_known_contacts():
     html = page(phone="0113 496 0000", email="hello@crumb.example", location="Leeds")
     assert 'href="tel:01134960000"' in html and 'href="mailto:hello@crumb.example"' in html

@@ -268,18 +268,27 @@ def understanding_prompt(prospect: dict[str, Any]) -> str:
     )
 
 
+# Lead-research clauses in the facts ("2026 listing refresh", "Name-and-town search found ...", "president identified").
+_RESEARCH_CLAUSE = re.compile(
+    r"\b(search|listing|listed|identified|recorded|checked|refresh(ed)?|namesakes?|website|directory|high(er)?[- ](value|ticket)|named|reviews? shown|months? old)\b", re.I
+)
+
+
+def customer_facts(facts: str) -> list[str]:
+    """The facts a customer may read, without our research notes (seen live: the model repeats them however often it is told not to)."""
+    pieces = (p.strip(" ,") for p in re.split(r"[.;\n]+(?:\s|$)|[;\n]", facts or ""))
+    return [p for p in pieces if p and not _RESEARCH_CLAUSE.search(p) and not _RESEARCH.search(p)]
+
+
 def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, design_notes: list[str], revision: str = "") -> str:
     known = [f"Name: {prospect['name']}", f"Trade: {category}"]
     known.append(f"Location: {prospect['location']}" if prospect["location"] else "Location: unknown")
     personality = (prospect.get("personality") or "").strip()
-    facts = (prospect.get("facts") or "").strip()
+    facts = customer_facts(prospect.get("facts") or "")
     if personality:
         known.append(f"Personality (write in this voice): {personality}")
     if facts:
-        known += [
-            "You may use these facts the owner of the agency checked (and only these):",
-            *[f"- {line.strip()}" for line in facts.splitlines() if line.strip()],
-        ]
+        known += ["You may use these facts the owner of the agency checked (and only these):", *[f"- {fact}" for fact in facts]]
     lines = [
         today_line(),
         "You write the copy for a one-page website that Web Studio (a small web-design agency) is building for a local business.",
