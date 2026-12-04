@@ -16,6 +16,13 @@
   Page: each service row ends with "Ask about …" (call link, else the contact band); headlines over
   36 characters get a smaller size; the kicker names one town; the contact band speaks as the business.
 - All eight sites were queued for rebuilding through Web Studio.
+- **New page design** after the owner's three reference HVAC sites: dark hero split on a diagonal
+  with the photo, accent pill, two-tone headline, checklist, a quote card over the hero's edge,
+  numbered photo cards, a dark "How it works" band, areas as pins. What the references show but we
+  cannot know (licence badges, brand logos, review stars, years, 24/7, coupons) is left out; the quote
+  card has no form because a static page cannot send one. CSS-only motion (staggered hero entrance,
+  scroll reveals via `animation-timeline: view()`, hover lifts), off under reduced motion. Previews
+  pass `--virtual-time-budget` so Edge captures the page after the entrance animation.
 
 ## Web Studio: review of the built sites (2026-12-02)
 

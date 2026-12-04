@@ -81,6 +81,11 @@ Each entry: decision — reason. Newest first within each group.
   band. No "Why choose" section. Copy that uses stock phrases ("tailored", "seamless", "expert",
   "peace of mind", "all your … needs") is refused, and a known town must be named near the top.
   Photos are prompted as candid phone shots on the job.
+- **The page follows the owner's reference trade sites** (2026-12-03), replacing the 2026-12-02
+  rows-and-strip layout: dark diagonal hero, quote card, photo cards, steps band. The references'
+  trust devices (badges, brands, stars, years, coupons, "24/7") are not copied: they would be
+  invented facts. No quote form (a static page cannot send it). Motion is CSS only — pages run no
+  scripts — and respects `prefers-reduced-motion`.
 - **No promises about speed or results, services are kinds of work** (2026-12-03): "quickly",
   "fast", "leak-free", "long-lasting", "no surprises" and filler like "done right" are refused like
   invented facts; a language or "family-owned" goes in the highlights, not the services. Thin text
