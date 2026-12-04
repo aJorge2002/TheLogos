@@ -80,6 +80,8 @@ _INVENTED = [
         r"\b(leak[- ]free|long[- ]lasting|lasts? (for )?(years|decades)|(worry|stress|trouble)[- ]free|no (more )?(surprises|worries|stress)|"
         r"never (leaks?|breaks?|fails?)|power outages?)\b", re.I),
      "promises about results"),
+    # Seen live on Wavelength: "homes and businesses", "residential and commercial properties" — nobody said so.
+    (re.compile(r"\b(commercial|businesses|offices|industrial)\b", re.I), "who they work for"),
 ]
 
 # What the agency found out while researching the lead: never something to tell the customer, even
@@ -105,7 +107,9 @@ _STOCK = re.compile(
     # Seen live on the rebuilt sites: "done right, no extra steps", "local pros", "No fancy terms", "Fix your day".
     r"(no|without) extra steps|no (rush|fuss|fancy terms)|local pros?|done right|fix your day|honest work|simple fixes|just fixes|"
     # Seen live on Aqua-Tec's rebuild: "Our team knows local problems."
-    r"our (team|crew)s? knows?)\b",
+    r"our (team|crew)s? knows?|"
+    # Seen live on Wavelength: "Let us help with your electrical projects."
+    r"let us help|(we're|we are) here to help|happy to help|help (you )?with (all )?your|your [\w-]+ projects)\b",
     re.I,
 )
 
@@ -200,6 +204,8 @@ def invented_facts(text: str, allowed: str = "") -> list[str]:
     if re.search(r"24 hours|24/7|around the clock", allowed):
         # Seen live: "Open 24 hours" in the facts, and the model said "emergency" four times running.
         allowed += " emergency emergencies 24/7 anytime any time"
+    if re.search(r"commercial|business clients|offices", allowed):
+        allowed += " commercial businesses offices"
     found = []
     for pattern, label in _INVENTED:
         matches = list(dict.fromkeys(m.group(0).strip() for m in pattern.finditer(text) if " ".join(m.group(0).lower().split()) not in allowed))
@@ -422,7 +428,9 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         "  attention to detail, quality craftsmanship, dedicated to, we pride ourselves, hassle-free, one-stop, 'all your ... needs'.",
         "- Headlines in sentence case (not Title Case). At most one dash in the whole page.",
         "- NEVER invent facts beyond the ones listed above: no founding year or years in business, no awards, reviews, ratings or testimonials, no prices,",
-        "  no licences/certifications/insurance claims, no phone numbers, no guarantees, no '24/7' or 'same-day', no rankings.",
+        "  no licences/certifications/insurance claims, no phone numbers, no guarantees, no '24/7' or 'same-day', no rankings,",
+        "  and no businesses, offices or commercial work unless the facts say so (write about homes).",
+        "- No sign-off filler such as 'Let us help with your projects' or 'We're here to help': end on the work itself.",
         "- The facts may include our research notes about the lead (listings, how valuable the job is, published emails, licence",
         "  records, reviews' age, websites or search results). Those are for us: never mention them on the page.",
         "- Do not describe their history, team, premises, opening hours, delivery, ordering or booking methods: nobody told you.",

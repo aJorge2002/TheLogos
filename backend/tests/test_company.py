@@ -351,6 +351,15 @@ def test_copy_validation_refuses_invented_facts():
     for leak in ("Electrical services for high-value projects.", "Reach us through our published email.", "Our updated listing shows our commitment."):
         with pytest.raises(ValueError, match="research notes"):
             validate_copy({**COPY, "about": leak}, notes)
+    # Seen live on Wavelength: commercial work nobody mentioned, and a filler sign-off.
+    for claim in ("We wire homes and businesses.", "Electrical work for residential and commercial properties."):
+        with pytest.raises(ValueError, match="who they work for"):
+            validate_copy({**COPY, "about": claim})
+    assert validate_copy({**COPY, "about": "We wire commercial kitchens and shop fit-outs as well as homes. Lighting, outlets and fans are "
+                                            "fitted and tested before we leave the job."}, "Commercial and residential electrical")
+    for filler in ("Let us help with your electrical projects.", "We're here to help.", "Happy to help with your bathroom."):
+        with pytest.raises(ValueError, match="stock phrases"):
+            validate_copy({**COPY, "about": filler})
     # Seen live on Sandoval: what we read about them online, told to the customer as if it were the business talking.
     voice = "Neighbors recommend its workmanship; posts showcase completed projects."
     for leak in ("Neighbors say our work looks good.", "Photos show real projects in Lake Park.", "Our posts showcase finished jobs.",
