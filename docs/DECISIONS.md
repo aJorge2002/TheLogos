@@ -81,6 +81,11 @@ Each entry: decision — reason. Newest first within each group.
   band. No "Why choose" section. Copy that uses stock phrases ("tailored", "seamless", "expert",
   "peace of mind", "all your … needs") is refused, and a known town must be named near the top.
   Photos are prompted as candid phone shots on the job.
+- **Department model calls have a stall and a total limit** (2026-12-03): no output for 3 minutes,
+  or one answer over 15 minutes, fails the order with a hint to restart Ollama. Seen live: after a
+  graphics fault (Ollama: "GPU discovery watchdog timed out") the model trickled tokens on the
+  processor, so the 300 s per-read timeout never fired and a build sat for 30 minutes. Chat is not
+  limited: the owner watches it and has Stop.
 - **The page follows the owner's reference trade sites** (2026-12-03), replacing the 2026-12-02
   rows-and-strip layout: dark diagonal hero, quote card, photo cards, steps band. The references'
   trust devices (badges, brands, stars, years, coupons, "24/7") are not copied: they would be

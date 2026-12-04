@@ -36,6 +36,12 @@ DEFAULT_MODEL = "qwen3:8b"
 DEPARTMENT_NUM_CTX = 16384
 APPROVAL_TIMEOUT_S = 12 * 3600  # as for plans: department work runs unattended
 STUCK_AFTER_MIN = 45
+# Seen live (2026-12-03): after a graphics fault the model ran on the processor, a token every few
+# seconds, so no read ever timed out and a build sat at "Writing the copy" for 30 minutes. A
+# department's model call now fails when nothing arrives for REPLY_STALL_S, or one answer takes
+# longer than REPLY_LIMIT_S (a normal answer with thinking takes 1-4 minutes on the Arc 140V).
+REPLY_STALL_S = 180.0
+REPLY_LIMIT_S = 900.0
 
 
 class DepartmentError(Exception):
@@ -56,6 +62,10 @@ Handler = Callable[["Company", dict[str, Any]], Awaitable[Outcome]]
 def today_line() -> str:
     now = datetime.now().astimezone()
     return f"Today is {now.strftime('%A')} {now.day} {now.strftime('%B %Y')} ({now.date().isoformat()})."
+
+
+def _duration(seconds: float) -> str:
+    return f"{seconds / 60:g} minutes" if seconds >= 60 else f"{seconds:g} seconds"
 
 
 def extract_json(text: str) -> Any:
@@ -86,6 +96,8 @@ class Company:
         self._wake: dict[str, asyncio.Event | None] = {d: None for d in DEPARTMENTS}
         self.running = False
         self.resuming: set[int] = set()
+        self.reply_stall_s = REPLY_STALL_S
+        self.reply_limit_s = REPLY_LIMIT_S
         from backend.agora import departments
 
         self.handlers: dict[tuple[str, str], Handler] = departments.handlers()
@@ -269,19 +281,37 @@ class Company:
             company=self,
         )
         answer, error = "", None
+        stalled = False
         try:
-            async for line in turn:
-                event = json.loads(line)
-                if event["type"] == "approval_required":
-                    self.orders.set(order["id"], "waiting_owner", progress="Waiting for your approval")
-                elif event["type"] == "approval_resolved":
-                    self.orders.set(order["id"], "running")
-                elif event["type"] == "done":
-                    answer = (event.get("message") or {}).get("content") or event.get("content") or ""
-                elif event["type"] == "error":
-                    error = event.get("detail") or "The model failed"
+            with anyio.move_on_after(self.reply_limit_s) as whole:
+                events = turn.__aiter__()
+                while True:
+                    with anyio.move_on_after(self.reply_stall_s) as gap:
+                        try:
+                            line = await events.__anext__()
+                        except StopAsyncIteration:
+                            break
+                    if gap.cancelled_caught:
+                        stalled = True
+                        break
+                    event = json.loads(line)
+                    if event["type"] == "approval_required":
+                        self.orders.set(order["id"], "waiting_owner", progress="Waiting for your approval")
+                    elif event["type"] == "approval_resolved":
+                        self.orders.set(order["id"], "running")
+                    elif event["type"] == "done":
+                        answer = (event.get("message") or {}).get("content") or event.get("content") or ""
+                    elif event["type"] == "error":
+                        error = event.get("detail") or "The model failed"
         finally:
-            await turn.aclose()
+            await turn.aclose()  # as a Stop in chat: the partial reply is kept in the order's conversation
+        hint = "It may be stuck on the graphics chip: quit Ollama from the tray, start it again, then Retry."
+        if stalled:
+            log.warning("Order %s: no reply from %s for %.0f s", order["id"], model, self.reply_stall_s)
+            raise DepartmentError(f"The model ({model}) gave no reply for {_duration(self.reply_stall_s)}. {hint}")
+        if whole.cancelled_caught:
+            log.warning("Order %s: %s took longer than %.0f s", order["id"], model, self.reply_limit_s)
+            raise DepartmentError(f"The model ({model}) took too long: over {_duration(self.reply_limit_s)} for one answer. {hint}")
         if error:
             raise DepartmentError(f"The model failed: {error}")
         return answer, model

@@ -545,6 +545,32 @@ def test_invalid_copy_is_repaired_once_then_fails_clearly(app, company, provider
     assert sum("That answer was not usable" in p for p in provider.prompts) == 1 + 3  # the copy gets three repairs
 
 
+def test_a_silent_or_crawling_reply_fails_the_order_clearly(app, company, provider):
+    # Seen live (2026-12-03): after a graphics fault the model ran on the processor, a token every few
+    # seconds, so no read ever timed out and a build sat at "Writing the copy" for 30 minutes.
+    async def silent(model, messages, options, tools=None):
+        await anyio.sleep(30)
+        yield StreamEvent("content", "{}")
+
+    async def crawling(model, messages, options, tools=None):
+        while True:
+            await anyio.sleep(0.05)
+            yield StreamEvent("content", " ")
+
+    company.reply_stall_s, company.reply_limit_s = 0.3, 1.0
+    provider.stream_chat = silent
+    started = time.monotonic()
+    failed = run(company, company.build("Crumb & Co Bakery")["id"])
+    assert failed["status"] == "failed" and "no reply" in failed["error"] and "Ollama" in failed["error"]
+    provider.stream_chat = crawling
+    failed = run(company, company.build("Northside HVAC")["id"])
+    assert failed["status"] == "failed" and "too long" in failed["error"]
+    assert time.monotonic() - started < 10
+    # The defaults leave a normal answer (a few minutes with thinking) plenty of room.
+    from backend.agora.company import REPLY_LIMIT_S, REPLY_STALL_S
+    assert REPLY_STALL_S >= 120 and REPLY_LIMIT_S >= 600
+
+
 def test_an_interrupted_build_resumes_at_its_phase(app, company, provider, config):
     app.state.images = FakeEngine(fail_at=2)  # photo 3 fails, as if the server stopped there
     order = company.build("Crumb & Co Bakery")
