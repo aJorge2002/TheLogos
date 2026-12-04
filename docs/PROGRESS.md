@@ -1,5 +1,22 @@
 # Progress
 
+## Web Studio: second review of the sites (2026-12-03)
+
+- **State found**: Taku's Palm Tree Service had no page (its build kept being interrupted);
+  Wavelength's and Sandoval's rebuilds had failed when the server stopped mid-copy; Aqua-Tec's was
+  still queued. Every built page's copy failed at least one of the new checks below.
+- **Seen in the copy**: speed promises ("quickly", "Fix your roof fast", "Quick fixes"), result
+  promises ("Leak-free roofs", "long-lasting", "lasts years", "avoid summer power outages", "no
+  surprises"), filler ("done right, no extra steps", "local pros", "No fancy terms"), a language as a
+  service ("Spanish-Speaking Support", which got a roof photo), two-word service descriptions beside
+  large photos, page titles without the business's name.
+- **Fixed in Web Studio**: those promises and fillers are refused (a business open 24 hours may still
+  say "anytime"; what the owner wrote may be repeated); services must be kinds of work; service
+  descriptions ≥ 10 words and About ≥ 18 words (checked last); the page title gets the name added.
+  Page: each service row ends with "Ask about …" (call link, else the contact band); headlines over
+  36 characters get a smaller size; the kicker names one town; the contact band speaks as the business.
+- All eight sites were queued for rebuilding through Web Studio.
+
 ## Web Studio: review of the built sites (2026-12-02)
 
 Every site in the websites folder was reviewed (copy, photos, page at desktop and 375 px) and fixed;

@@ -81,6 +81,11 @@ Each entry: decision — reason. Newest first within each group.
   band. No "Why choose" section. Copy that uses stock phrases ("tailored", "seamless", "expert",
   "peace of mind", "all your … needs") is refused, and a known town must be named near the top.
   Photos are prompted as candid phone shots on the job.
+- **No promises about speed or results, services are kinds of work** (2026-12-03): "quickly",
+  "fast", "leak-free", "long-lasting", "no surprises" and filler like "done right" are refused like
+  invented facts; a language or "family-owned" goes in the highlights, not the services. Thin text
+  (service < 10 words, About < 18) is refused after the content checks. The page title always carries
+  the business's name (fixed in code, not asked of the model).
 - **Phone previews are framed**: headless Edge will not lay out narrower than ~518 px, so the phone
   preview renders the page in a 390 px iframe and crops to it.
 - **Sites are single self-contained files**: inline CSS, system fonts, local JPEGs (≤ 1600 px),
