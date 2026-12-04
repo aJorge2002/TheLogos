@@ -405,6 +405,10 @@ def test_headlines_name_the_work_not_filler():
     out = make_copy_validator("", "Riviera Beach")({**COPY, "hero_headline": "Fresh HVAC Bread Baked In Riviera Beach",
                                                     "hero_subheadline": "Loaves and cakes baked by hand in Riviera Beach."})
     assert out["hero_headline"] == "Fresh HVAC bread baked in Riviera Beach"
+    # Title Case with its small words left lowercase is still Title Case.
+    out = make_copy_validator("", "Riviera Beach")({**COPY, "hero_headline": "Sourdough Bread and Birthday Cakes in Riviera Beach",
+                                                    "hero_subheadline": "Loaves and cakes baked by hand in Riviera Beach."})
+    assert out["hero_headline"] == "Sourdough bread and birthday cakes in Riviera Beach"
 
 
 def test_page_rows_invite_contact_and_long_headlines_shrink():

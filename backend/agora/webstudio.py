@@ -127,12 +127,17 @@ _GENERIC_WORDS = {
 }
 
 
+_SMALL_WORDS = {"a", "an", "and", "the", "in", "on", "of", "for", "to", "at", "by", "or", "with", "from", "&"}
+
+
 def sentence_case(headline: str, keep: str) -> str:
     """'Fresh Bread Baked In Riviera Beach' → 'Fresh bread baked in Riviera Beach': Title Case reads as
     a template. Words in ``keep`` (the town, the business's name), acronyms and the first word stay."""
     words = headline.split()
-    capitalised = [w for w in words if w[:1].isupper()]
-    if len(words) < 3 or len(capitalised) < len(words) - 1:
+    # Title Case leaves small words lowercase ("Roof Repair and Leak Fix in West Palm"): judge by the rest.
+    content = [w for w in words if w.lower().strip(".,:;!?") not in _SMALL_WORDS]
+    capitalised = [w for w in content if w[:1].isupper()]
+    if len(words) < 3 or len(capitalised) < len(content) - 1:
         return headline  # already sentence case (or near enough)
     kept = {w.strip(".,:;!?'’").lower() for w in re.findall(r"[A-Z][\w'’-]*", keep)}
     out = []
