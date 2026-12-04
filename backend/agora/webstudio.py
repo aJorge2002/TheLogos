@@ -86,7 +86,10 @@ _INVENTED = [
 # when it is in the facts (seen live: "high-value projects", "our published email", "our updated listing").
 _RESEARCH = re.compile(
     r"\b(listings?|high[- ](value|ticket)|published (e-?mail|phone|number)|verified (e-?mail|phone|listing)|"
-    r"independent website|no website|review footprint|search results?|director(y|ies)|licen[cs]e records?)\b",
+    r"independent website|no website|review footprint|search results?|director(y|ies)|licen[cs]e records?|"
+    # What others say about them online (seen live on Sandoval: "Neighbors say our work looks good. Photos show real projects").
+    r"(neighbou?rs|customers|clients|locals|people) (\w+ )?(say|said|recommend|praise|love|rave)\w*|recommended by|word[- ]of[- ]mouth|"
+    r"(photos|posts|pictures|images) (\w+ ){0,2}(show|showcase|feature)\w*|showcases?)\b",
     re.I,
 )
 
@@ -373,7 +376,7 @@ def understanding_prompt(prospect: dict[str, Any]) -> str:
 
 # Lead-research clauses in the facts ("2026 listing refresh", "Name-and-town search found ...", "president identified").
 _RESEARCH_CLAUSE = re.compile(
-    r"\b(search|listing|listed|identified|recorded|checked|refresh(ed)?|namesakes?|website|directory|high(er)?[- ](value|ticket)|named|reviews? shown|months? old)\b", re.I
+    r"\b(search|listing|listed|identified|recorded|checked|refresh(ed)?|namesakes?|website|directory|high(er)?[- ](value|ticket)|named|reviews?|recommend\w*|posts?|showcase\w*|praised?|reputation|months? old)\b", re.I
 )
 
 
@@ -386,7 +389,8 @@ def customer_facts(facts: str) -> list[str]:
 def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, design_notes: list[str], revision: str = "") -> str:
     known = [f"Name: {prospect['name']}", f"Trade: {category}"]
     known.append(f"Location: {prospect['location']}" if prospect["location"] else "Location: unknown")
-    personality = (prospect.get("personality") or "").strip()
+    # The personality line is research too ("Neighbors recommend its workmanship"): keep how they describe themselves.
+    personality = ". ".join(customer_facts(prospect.get("personality") or ""))
     facts = customer_facts(prospect.get("facts") or "")
     if personality:
         known.append(f"Personality (write in this voice): {personality}")

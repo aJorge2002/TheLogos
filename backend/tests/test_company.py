@@ -278,6 +278,11 @@ def test_the_copywriter_never_sees_our_research_notes():
     assert customer_facts("Pool repair; Repair work and named owners; Higher-value repairs; reviews shown as six months old") == ["Pool repair"]
     prompt = copy_prompt({"name": "Wavelength Electric", "location": "", "facts": facts, "personality": ""}, "Electrician", "Bold trade", [])
     assert "fan installation" in prompt and "High-value" not in prompt and "namesakes" not in prompt
+    # The personality line is research too (seen live: "Neighbors recommend its workmanship" became "Neighbors say our
+    # work looks good"): only how they describe themselves reaches the copywriter.
+    personality = "Describes itself as family-owned and operated. Neighbors recommend its workmanship; posts showcase completed projects."
+    prompt = copy_prompt({"name": "Sandoval", "location": "", "facts": "", "personality": personality}, "Roofing", "Bold trade", [])
+    assert "family-owned" in prompt and "recommend" not in prompt and "showcase" not in prompt
 
 
 def test_page_uses_known_contacts():
@@ -342,6 +347,12 @@ def test_copy_validation_refuses_invented_facts():
     for leak in ("Electrical services for high-value projects.", "Reach us through our published email.", "Our updated listing shows our commitment."):
         with pytest.raises(ValueError, match="research notes"):
             validate_copy({**COPY, "about": leak}, notes)
+    # Seen live on Sandoval: what we read about them online, told to the customer as if it were the business talking.
+    voice = "Neighbors recommend its workmanship; posts showcase completed projects."
+    for leak in ("Neighbors say our work looks good.", "Photos show real projects in Lake Park.", "Our posts showcase finished jobs.",
+                 "Customers recommend us to friends.", "Recommended by neighbours across town."):
+        with pytest.raises(ValueError, match="research notes"):
+            validate_copy({**COPY, "about": leak}, voice)
     with pytest.raises(ValueError, match="services"):
         validate_copy({**COPY, "services": COPY["services"][:2]})
     assert invented_facts("Fresh bread every morning") == []
