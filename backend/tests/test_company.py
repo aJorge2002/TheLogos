@@ -400,6 +400,33 @@ def test_page_rows_invite_contact_and_long_headlines_shrink():
     assert "they will get back to you" not in html
 
 
+def test_page_follows_the_trade_site_references():
+    # The owner's references (2026-12-03): dark split hero with a diagonal photo, an accent pill, a
+    # two-tone headline, a checklist, a quote card over the hero, photo cards, a dark steps band, areas.
+    content = validate_copy({**COPY, "hero_headline": "Fresh bread every morning in Headingley"})
+    html = render_site(content, {"name": "Crumb & Co Bakery", "location": "Leeds / Headingley", "phone": "0113 496 0000", "email": ""},
+                       theme_key="premium", accent="#fb923c", schema_type="Bakery",
+                       images={"hero": "images/hero.jpg", "service1": "images/service1.jpg", "service2": "images/service2.jpg"})
+    assert 'class="hero-media"' in html and 'class="kicker"' in html
+    assert '<span class="hl">Headingley</span>' in html  # the town in the accent colour
+    hero = html[html.index('class="hero"'):html.index('class="quote-card')]
+    assert '<ul class="checks">' in hero and "<li>Cakes to order</li>" in hero
+    quote = html[html.index('class="quote-card'):html.index('id="services"')]
+    assert "Get a quote" in quote and 'href="tel:01134960000"' in quote and "<form" not in html  # no form that cannot send
+    assert html.count('<li class="step') == 3 and '<ul class="areas">' in html and "<li>Leeds</li>" in html and "<li>Headingley</li>" in html
+    assert 'class="brand-mark"' in html  # a monogram where a logo would be
+    # Nothing the owner did not tell us: no badges, brands, stars or emergency claims of our own.
+    for claim in ("Licensed", "insured", "24/7", "★", "Years of", "Emergency"):
+        assert claim not in html
+    # Motion: CSS only (pages run no scripts), off for people who ask for less motion.
+    assert "<script>" not in html and "@keyframes rise" in html and "animation-timeline:view()" in html
+    assert "@media (prefers-reduced-motion:no-preference)" in html and html.count('class="reveal') >= 3
+    # A headline without the town lights up its last words instead.
+    plain = render_site(validate_copy(COPY), {"name": "Crumb", "location": "", "phone": "", "email": ""}, theme_key="editorial",
+                        accent="#9a3412", schema_type="Bakery", images={})
+    assert '<h1>Bread worth getting <span class="hl">up for</span></h1>' in plain and 'class="hero no-photo"' in plain
+
+
 def test_extract_json():
     assert extract_json('<think>hmm {"a": 0}</think> Here: ```json\n{"a": 1}\n``` done') == {"a": 1}
     with pytest.raises(ValueError):

@@ -453,7 +453,7 @@ def _screenshot(edge: str, page: Path, target: Path, width: int, height: int, ti
         # A separate profile: otherwise Edge hands the job to a running Edge window.
         command = [
             edge, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
-            "--disable-extensions", "--mute-audio", f"--user-data-dir={profile}", f"--window-size={width},{height}",
+            "--disable-extensions", "--mute-audio", "--virtual-time-budget=4000", f"--user-data-dir={profile}", f"--window-size={width},{height}",
             f"--screenshot={target}", page.as_uri(),
         ]
         try:
