@@ -324,8 +324,11 @@ def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -
     for place in places:
         rest = rest.replace(place.lower(), " ")
     if len([w for w in re.findall(r"[a-z]{2,}", rest) if w not in {"and", "in", "too", "the", "of", "around"}]) < 3:
-        # Seen live: "Palm Beach Gardens & Lake Park".
-        raise ValueError("hero_subheadline must say what you do, not only the town names")
+        # Seen live: "Palm Beach Gardens & Lake Park", four times in a row after being told. The services say
+        # what they do, so they lead the line and the towns follow, rather than failing the build.
+        work = [s["title"] if s["title"][:2].isupper() else s["title"][:1].lower() + s["title"][1:] for s in content["services"][:3]]
+        listed = ", ".join(work[:-1]) + " and " + work[-1] if len(work) > 1 else work[0]
+        content["hero_subheadline"] = f"{listed[:1].upper()}{listed[1:]} in {content['hero_subheadline'].strip(' .')}."
     leaked = research_notes(words)
     if leaked:
         raise ValueError(
@@ -423,6 +426,8 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         "  if known, the town, in at most 8 words (e.g. '<main service> and <second service> in <town>'). Never vague words",
         "  like 'help', 'available', 'problems', 'needs', 'reliable', 'quality', 'fix your'. The tagline is different from it.",
         "- Calls to action invite contact (e.g. 'Get in touch', 'Ask about a cake'), never 'Order now', 'Book now' or 'Visit us'.",
+        "- hero_subheadline: one sentence of 8-16 words that says what they do and, if known, where (e.g. 'Drywall patches,",
+        "  roof leaks and door repairs around <town>') — never only the town names.",
         "- If the location is known, the hero_subheadline names the town. If it is unknown, area_served is an empty string and",
         "  you do not name a town anywhere.",
         "- highlights: 2-4 short facts for a strip under the headline (max 6 words each), taken from what we know: the services,",
@@ -437,7 +442,7 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         "  They show what the business's name says it works on (palm trees for a palm tree service).",
         "",
         "Reply with JSON only, exactly these keys:",
-        '{"business_name": "", "tagline": "<max 8 words>", "hero_headline": "<max 8 words>", "hero_subheadline": "<1 sentence>",',
+        '{"business_name": "", "tagline": "<max 8 words>", "hero_headline": "<max 8 words>", "hero_subheadline": "<1 sentence, 8-16 words: the work and the town>",',
         ' "hero_image_prompt": "<hero photo: 10-25 words describing the scene>",',
         ' "services": [{"title": "", "description": "<2 sentences>", "image_prompt": "<photo of this service: 10-25 words>"}, ... 3 or 4 items],',
         ' "highlights": ["<max 6 words>", ... 2 to 4 items], "local_note": "<2-3 sentences>",',

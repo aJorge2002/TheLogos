@@ -330,9 +330,9 @@ def test_copy_validation_refuses_invented_facts():
     with pytest.raises(ValueError, match="town"):
         leeds(COPY)
     assert leeds({**COPY, "hero_subheadline": "Loaves and cakes made by hand in Headingley."})["hero_subheadline"]
-    # Seen live: a subheadline that was only the town names.
-    with pytest.raises(ValueError, match="hero_subheadline"):
-        make_copy_validator("", "Palm Beach Gardens / Lake Park")({**COPY, "hero_subheadline": "Palm Beach Gardens & Lake Park, too"})
+    # Seen live: a subheadline that was only the town names, four times after being told. The services lead it instead.
+    out = make_copy_validator("", "Palm Beach Gardens / Lake Park")({**COPY, "hero_subheadline": "Palm Beach Gardens and Lake Park"})
+    assert out["hero_subheadline"] == "Daily bread, pastries and celebration cakes in Palm Beach Gardens and Lake Park."
     # Seen live: "How long does it take? A few days." Nobody said how long jobs take.
     for slow in ("Most jobs take a few days.", "We finish within 2 weeks.", "Done in three hours."):
         with pytest.raises(ValueError, match="how long"):
