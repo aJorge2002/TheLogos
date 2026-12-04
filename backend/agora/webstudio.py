@@ -65,8 +65,8 @@ _INVENTED = [
     (re.compile(r"[$£€]\s?\d|\b\d+(\.\d\d)?\s?(dollars|pounds|euros)\b", re.I), "prices"),
     (re.compile(r"\b(licen[cs]ed|certified|accredited|insured|registered|qualified|trained)\b", re.I), "licences or certifications"),
     (re.compile(r"\+?\d[\d\s().-]{7,}\d"), "a phone number"),
-    (re.compile(r"\b(guarantee|guaranteed|24/7|same[- ]day|free (quote|estimate|delivery|consultation)s?)\b", re.I), "promises about service terms"),
-    (re.compile(r"\b((free|home|local|same[- ]day|next[- ]day) delivery|delivery (service|area|options?|available)|offer delivery|we deliver|deliver(ed|s)? (to|right to|straight to) (you|your)|opening hours|open (daily|every|from|until)|family[- ](run|owned)|our (team|staff) of|permanent home|new location|locally[- ]sourced|local (ingredients|producers|suppliers|farms?)|organic|eco[- ]friendly|sustainab(le|ly|ility)|emergenc(y|ies)|call[- ]outs?|responds? (promptly|quickly|fast))\b", re.I), "details about how they operate"),
+    (re.compile(r"\b(guarantee[sd]?|24/7|same[- ]day|free (quote|estimate|delivery|consultation)s?)\b", re.I), "promises about service terms"),
+    (re.compile(r"\b((free|home|local|same[- ]day|next[- ]day) delivery|delivery (service|area|options?|available)|offer delivery|we deliver|deliver(ed|s)? (to|right to|straight to) (you|your)|opening hours|open (daily|every|from|until)|family[- ](run|owned)|our (team|staff) of|permanent home|new location|locally[- ]sourced|local (ingredients|producers|suppliers|farms?)|organic|eco[- ]friendly|sustainab(le|ly|ility)|emergenc(y|ies)|call[- ]outs?|responds? (promptly|quickly|fast)|(residential|commercial)( \w+){0,2} only|only (residential|commercial))\b", re.I), "details about how they operate"),
     # Seen live: "How long does bathroom remodeling take? A few days."
     (re.compile(r"\b(a few|several|a couple of|\d+|one|two|three|four|five|six|seven|ten)\s+(hours?|days?|weeks?|months?)\b", re.I), "how long jobs take"),
     (re.compile(r"(#1\b|\bnumber one\b|\bbest in (town|the area|the city|the region)\b|\b(market|industry)[- ]leading\b)", re.I), "rankings"),
@@ -100,7 +100,9 @@ _STOCK = re.compile(
     # Seen live on Aqua-Tec: "trusted care", "real work for real customers", "Why choose local service?"
     r"trusted (care|service|partner|team)|real (work|results|customers)|why choose|your [\w']+'?s? needs|"
     # Seen live on the rebuilt sites: "done right, no extra steps", "local pros", "No fancy terms", "Fix your day".
-    r"no extra steps|no (rush|fuss|fancy terms)|local pros?|done right|fix your day|honest work|simple fixes)\b",
+    r"(no|without) extra steps|no (rush|fuss|fancy terms)|local pros?|done right|fix your day|honest work|simple fixes|just fixes|"
+    # Seen live on Aqua-Tec's rebuild: "Our team knows local problems."
+    r"our (team|crew)s? knows?)\b",
     re.I,
 )
 

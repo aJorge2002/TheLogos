@@ -588,6 +588,7 @@ nav a:hover::after{{transform:scaleX(1)}}
 @media (min-width:700px){{.services-more{{grid-template-columns:repeat(auto-fit,minmax(16rem,1fr))}}}}
 .service-more{{display:flex;flex-direction:column;gap:.6rem;border:1px solid {t.line};border-left:4px solid {accent};border-radius:{t.radius};padding:1.25rem 1.4rem}}
 .service-more h3{{margin:.4rem 0 0}}
+.service-more .num{{align-self:flex-start}}
 /* how it works band */
 .band{{background:{dark};color:{t.footer_text};padding:5rem 0}}
 .band h2,.band h3{{color:#ffffff}}

@@ -355,7 +355,9 @@ def test_copy_refuses_promises_filler_and_thin_text():
     # Seen live on the rebuilt sites (2026-12-03): speed and result promises nobody made.
     for promise in ("We fix leaks quickly.", "Fix your roof fast.", "We'll schedule a visit right away.", "Quick fixes for daily use.",
                     "Leak-free roofs and sturdy pavers.", "Long-lasting results with no mess.", "Takes a while but lasts years.",
-                    "Tune air conditioners to avoid summer power outages.", "Regular checks for no surprises."):
+                    "Tune air conditioners to avoid summer power outages.", "Regular checks for no surprises.",
+                    # Seen live on Aqua-Tec's rebuild (the second echoes our own rules back):
+                    "We work on residential pools only.", "No guarantees on crack repairs."):
         with pytest.raises(ValueError, match="facts nobody gave you"):
             validate_copy({**COPY, "about": promise})
     assert invented_facts("Bread goes stale fast, and palms grow fast here.") == []
@@ -364,7 +366,9 @@ def test_copy_refuses_promises_filler_and_thin_text():
     assert invented_facts("Repairs anytime you need them") and not invented_facts("Repairs anytime you need them", "Open 24 hours")
     # Filler that says nothing about this business.
     for filler in ("Roofing repairs done right, no extra steps.", "Tree care done by local pros.", "No fancy terms, just honest work.",
-                   "Fix your roof, fix your day.", "No rush, no fuss."):
+                   "Fix your roof, fix your day.", "No rush, no fuss.",
+                   # Seen live on Aqua-Tec's rebuild:
+                   "We fix cracks without extra steps.", "Our team knows local problems."):
         with pytest.raises(ValueError, match="stock phrases"):
             validate_copy({**COPY, "about": filler})
     # A language or "family-owned" is not a service (seen live: "Spanish-Speaking Support" got a roof photo).
