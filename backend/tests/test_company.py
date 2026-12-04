@@ -388,6 +388,25 @@ def test_copy_refuses_promises_filler_and_thin_text():
     assert validate_copy(COPY)["seo_title"] == COPY["seo_title"]
 
 
+def test_headlines_name_the_work_not_filler():
+    # Seen live (2026-12-03): "HVAC system help available", "Fix your pool's problems", "Fix your roof fast".
+    for bland in ("HVAC system help available", "Fix your pool's problems", "Reliable service you can count on",
+                  "Quality bread for your needs", "Professional bakery solutions"):
+        with pytest.raises(ValueError, match="hero_headline"):
+            validate_copy({**COPY, "hero_headline": bland})
+    # It names a service, a known fact or the town (seen in the references: "... services in Tempe, Arizona").
+    with pytest.raises(ValueError, match="hero_headline"):
+        validate_copy({**COPY, "hero_headline": "Good mornings start right here"})
+    assert validate_copy({**COPY, "hero_headline": "Sourdough and celebration cakes"})["hero_headline"]
+    town = make_copy_validator("", "Riviera Beach")
+    assert town({**COPY, "hero_headline": "Bread for Riviera Beach mornings",
+                 "hero_subheadline": "Loaves and cakes baked by hand in Riviera Beach."})["hero_headline"]
+    # Title Case becomes sentence case; the town, the name and acronyms keep their capitals.
+    out = make_copy_validator("", "Riviera Beach")({**COPY, "hero_headline": "Fresh HVAC Bread Baked In Riviera Beach",
+                                                    "hero_subheadline": "Loaves and cakes baked by hand in Riviera Beach."})
+    assert out["hero_headline"] == "Fresh HVAC bread baked in Riviera Beach"
+
+
 def test_page_rows_invite_contact_and_long_headlines_shrink():
     html = page(phone="0113 496 0000", location="Leeds / Headingley")
     services = html[html.index('id="services"'):html.index('id="about"')]
@@ -395,7 +414,7 @@ def test_page_rows_invite_contact_and_long_headlines_shrink():
     assert services.count('class="service-link"') == 3 and 'href="tel:01134960000"' in services and "Ask about daily bread" in services
     assert 'class="service-link" href="#contact"' in page()
     # A long headline gets a smaller size (seen live: five lines of capitals).
-    long = validate_copy({**COPY, "hero_headline": "Punctual crews. Clear explanations. West Palm Beach."})
+    long = validate_copy({**COPY, "hero_headline": "Sourdough, pastries and celebration cakes by hand"})
     html_long = render_site(long, {"name": "Maverick", "location": "", "phone": "", "email": ""}, theme_key="premium",
                             accent="#fb923c", schema_type="HomeAndConstructionBusiness", images={})
     assert '<h1 class="long">' in html_long and '<h1 class="long">' not in page()
@@ -417,6 +436,7 @@ def test_page_follows_the_trade_site_references():
     assert '<ul class="checks">' in hero and "<li>Cakes to order</li>" in hero
     quote = html[html.index('class="quote-card'):html.index('id="services"')]
     assert "Get a quote" in quote and 'href="tel:01134960000"' in quote and "<form" not in html  # no form that cannot send
+    assert "<h3>Call us</h3>" in html and "Call or email" not in html  # no email known
     assert html.count('<li class="step') == 3 and '<ul class="areas">' in html and "<li>Leeds</li>" in html and "<li>Headingley</li>" in html
     assert 'class="brand-mark"' in html  # a monogram where a logo would be
     # Nothing the owner did not tell us: no badges, brands, stars or emergency claims of our own.

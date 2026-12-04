@@ -112,6 +112,52 @@ _NOT_A_SERVICE = re.compile(r"\b(spanish|espa[nñ]ol|bilingual|speaking|language
 # --- validation of the model's answers ------------------------------------------------------------
 
 
+# Words that make a headline fit any business (seen live: "HVAC system help available",
+# "Fix your pool's problems", "Fix your roof fast").
+_BLAND_HEADLINE = re.compile(
+    r"\b(help|available|problems?|issues?|needs|solutions?|quality|reliable|professional|trusted|count on|"
+    r"fix your|welcome|we('| a)re here|look no further|you can trust|done right)\b",
+    re.I,
+)
+# Too general to make a headline specific on their own.
+_GENERIC_WORDS = {
+    "repair", "repairs", "service", "services", "system", "systems", "installation", "installations", "maintenance",
+    "work", "care", "cleaning", "replacement", "your", "with", "from", "that", "this", "home", "homes", "local", "family",
+    "owned", "hour", "hours", "inspection", "inspections", "detection", "upgrades", "support",
+}
+
+
+def sentence_case(headline: str, keep: str) -> str:
+    """'Fresh Bread Baked In Riviera Beach' → 'Fresh bread baked in Riviera Beach': Title Case reads as
+    a template. Words in ``keep`` (the town, the business's name), acronyms and the first word stay."""
+    words = headline.split()
+    capitalised = [w for w in words if w[:1].isupper()]
+    if len(words) < 3 or len(capitalised) < len(words) - 1:
+        return headline  # already sentence case (or near enough)
+    kept = {w.strip(".,:;!?'’").lower() for w in re.findall(r"[A-Z][\w'’-]*", keep)}
+    out = []
+    for i, word in enumerate(words):
+        bare = word.strip(".,:;!?")
+        if i == 0 or (bare.isupper() and len(bare) > 1) or bare.lower().strip("'’") in kept:
+            out.append(word)
+        else:
+            out.append(word[:1].lower() + word[1:])
+    return " ".join(out)
+
+
+def check_headline(headline: str, vocabulary: str) -> None:
+    """The headline names the actual work, a known fact or the town, in words a competitor could not reuse."""
+    bland = list(dict.fromkeys(m.group(0) for m in _BLAND_HEADLINE.finditer(headline)))
+    concrete = {w for w in re.findall(r"[a-z]{4,}", vocabulary.lower()) if w not in _GENERIC_WORDS}
+    named = [w for w in re.findall(r"[a-z]{4,}", headline.lower()) if w in concrete or w.rstrip("s") in concrete]
+    if bland or not named:
+        raise ValueError(
+            "hero_headline is bland" + (" (" + ", ".join(f"'{w}'" for w in bland) + ")" if bland else "") + ": it must name the "
+            "actual work (a service), the town, or a fact we were given, in at most 8 words, the way a sign on the van would "
+            "(for example '<main service> and <second service> in <town>'). No 'help', 'problems', 'needs', 'reliable', 'fix your'"
+        )
+
+
 def titled(seo_title: str, name: str, limit: int = 70) -> str:
     """The page title with the business's name in it (seen live: "Roof Repair & Paver Services")."""
     if not name or name.lower() in seo_title.lower():
@@ -236,6 +282,12 @@ def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -
     if any(len(h.split()) > 6 for h in content["highlights"]):
         raise ValueError("each highlight is at most 6 words")
     content["local_note"] = _text(data.get("local_note"), "local_note", 420)
+    # Seen live: "HVAC System Help Available". Title Case is fixed here; a bland headline is refused.
+    content["hero_headline"] = sentence_case(content["hero_headline"], f"{location} {content['business_name']}")
+    check_headline(
+        content["hero_headline"],
+        " ".join([*(s["title"] for s in content["services"]), *content["highlights"], allowed, location]),
+    )
     faqs = data.get("faqs")
     if not isinstance(faqs, list) or len(faqs) != 3:
         raise ValueError("faqs must be a list of exactly 3 items")
@@ -362,7 +414,9 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         "- Describe services this trade typically offers, without promising specifics. Each service is a kind of work (never a",
         "  language they speak or 'family-owned': those go in highlights), with only work that makes sense where they are",
         "  (no furnaces in South Florida). Each description: 2 sentences, 20-35 words, about that service only.",
-        "- The hero headline names a benefit for the customer (not 'Welcome to ...'); the tagline is different from it.",
+        "- The hero headline is what a sign on their van would say: it names the actual work (one or two of the services) and,",
+        "  if known, the town, in at most 8 words (e.g. '<main service> and <second service> in <town>'). Never vague words",
+        "  like 'help', 'available', 'problems', 'needs', 'reliable', 'quality', 'fix your'. The tagline is different from it.",
         "- Calls to action invite contact (e.g. 'Get in touch', 'Ask about a cake'), never 'Order now', 'Book now' or 'Visit us'.",
         "- If the location is known, the hero_subheadline names the town. If it is unknown, area_served is an empty string and",
         "  you do not name a town anywhere.",

@@ -311,7 +311,10 @@ def render_site(
 
     steps = "".join(
         f'<li class="step reveal"><span class="step-num">{n:02d}</span><div><h3>{_e(title)}</h3><p>{_e(text)}</p></div></li>'
-        for n, (title, text) in enumerate(STEPS, start=1)
+        # Seen live: "Call or email" above a yellow "[Add email address]" placeholder.
+        for n, (title, text) in enumerate(
+            [(("Call or email" if email else "Call us") if phone else ("Email us" if email else "Get in touch"), STEPS[0][1]), *STEPS[1:]], start=1
+        )
     )
 
     local_note = content.get("local_note") or ""
