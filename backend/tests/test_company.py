@@ -308,6 +308,10 @@ def test_copy_validation_refuses_invented_facts():
             validate_copy({**COPY, "about": bad})
     with pytest.raises(ValueError, match="8 words"):
         validate_copy({**COPY, "hero_headline": "one two three four five six seven eight nine"})
+    # The town is one word and "&" none (seen live: refused four times, the town alone being three words).
+    roofers = make_copy_validator("", "West Palm Beach")({**COPY, "hero_headline": "Asphalt Shingle & Tile Repair in West Palm Beach",
+                                                          "hero_subheadline": "Loaves and cakes baked by hand in West Palm Beach."})
+    assert roofers["hero_headline"].endswith("West Palm Beach")
     with pytest.raises(ValueError, match="hero_subheadline"):
         validate_copy({**COPY, "hero_subheadline": "Pool repair and maintenance"})
     assert validate_copy({**COPY, "tagline": "Bread worth getting up for!"})["tagline"] == COPY["hero_subheadline"]

@@ -249,7 +249,12 @@ def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -
     content["seo_title"] = titled(content["seo_title"], content["business_name"])
     if len(content["hero_subheadline"].split()) < 6:
         raise ValueError("hero_subheadline must be a full sentence of at least 6 words")  # seen live: "Pool repair and maintenance"
-    if len(content["hero_headline"].split()) > 8:
+    # The town counts as one word and symbols as none (seen live, refused four times: "Asphalt Shingle & Tile
+    # Repair in West Palm Beach" — a fine headline the model could not shorten, since the town alone is three words).
+    counted = content["hero_headline"]
+    for place in sorted(towns(location), key=len, reverse=True):
+        counted = re.sub(re.escape(place), "Town", counted, flags=re.I)
+    if len(re.findall(r"\w[\w'’-]*", counted)) > 8:
         raise ValueError("hero_headline must be at most 8 words")
     if content["tagline"].strip(" .!").lower() == content["hero_headline"].strip(" .!").lower():
         # Seen live: the same line twice, and an 8B model repeats it after being told. The tagline is
