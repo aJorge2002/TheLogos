@@ -30,16 +30,16 @@ COPY = {
     "hero_subheadline": "Loaves, pastries and cakes made by hand in small batches.",
     "hero_image_prompt": "a bakery counter with fresh loaves in morning light",
     "services": [
-        {"title": "Daily bread", "description": "Sourdough and tin loaves baked each morning. Come early for the best choice.",
+        {"title": "Daily bread", "description": "Sourdough and tin loaves baked each morning in the stone oven. Come early for the best choice, as the seeded rye goes first.",
          "image_prompt": "sourdough loaves cooling on a wooden rack"},
-        {"title": "Pastries", "description": "Buttery croissants and buns. A small treat with your coffee.",
+        {"title": "Pastries", "description": "Buttery croissants, cinnamon buns and almond twists, laminated by hand the night before. A small treat with your coffee.",
          "image_prompt": "golden croissants on a baking tray, close up"},
-        {"title": "Celebration cakes", "description": "Cakes made to order for birthdays and gatherings. Tell us what you have in mind.",
+        {"title": "Celebration cakes", "description": "Sponge and fruit cakes made to order for birthdays and gatherings. Tell us the size, the flavour and the date you have in mind.",
          "image_prompt": "a simple decorated celebration cake on a stand"},
     ],
     "highlights": ["Baked by hand", "Small batches", "Cakes to order"],
     "local_note": "Bread goes stale fast, so we bake little and often. Whatever is on the shelf came out of the oven that morning.",
-    "about": "Crumb & Co is a neighbourhood bakery. We bake bread, pastries and cakes by hand. Drop in and say hello.",
+    "about": "Crumb & Co is a neighbourhood bakery. We bake sourdough, tin loaves, croissants and celebration cakes by hand, a little at a time so the shelves stay fresh through the day. Drop in, see what came out of the oven this morning, and say hello.",
     "area_served": "",
     "faqs": [
         {"question": "Can I order a cake?", "answer": "Yes — get in touch with what you need."},
@@ -356,7 +356,7 @@ def test_copy_validation_refuses_invented_facts():
         with pytest.raises(ValueError, match="who they work for"):
             validate_copy({**COPY, "about": claim})
     assert validate_copy({**COPY, "about": "We wire commercial kitchens and shop fit-outs as well as homes. Lighting, outlets and fans are "
-                                            "fitted and tested before we leave the job."}, "Commercial and residential electrical")
+                                            "fitted and tested before we leave the job, and old wiring behind them is checked while the cover is off, so nothing is left half done."}, "Commercial and residential electrical")
     for filler in ("Let us help with your electrical projects.", "We're here to help.", "Happy to help with your bathroom."):
         with pytest.raises(ValueError, match="stock phrases"):
             validate_copy({**COPY, "about": filler})
@@ -406,6 +406,42 @@ def test_copy_refuses_promises_filler_and_thin_text():
         validate_copy({**COPY, "services": thin})
     with pytest.raises(ValueError, match="about"):
         validate_copy({**COPY, "about": "Neighbors trust our work. We fix roofs."})
+
+
+def test_second_review_of_the_rebuilt_sites():
+    # Seen live on every rebuilt site: the model writes just over the minimum (an 18-word about, 11-word
+    # services) when asked for 40-70 and 20-35. The minimums sit closer to what is asked.
+    for about in ("We fix leaks, install pavers, and remodel bathrooms. Our work focuses on practical fixes for local homes.",):
+        with pytest.raises(ValueError, match="about"):
+            validate_copy({**COPY, "about": about})
+    thin = [{**COPY["services"][0], "description": "Fix leaks and damaged shingles. Replace faulty flashing and seal edges."}, *COPY["services"][1:]]
+    with pytest.raises(ValueError, match="description"):
+        validate_copy({**COPY, "services": thin})
+    # Filler and result promises seen on the rebuilt sites.
+    for filler in ("Contact us to discuss your needs.", "Fan and fixture work by local electricians.", "Reliable service for every home."):
+        with pytest.raises(ValueError, match="stock phrases"):
+            validate_copy({**COPY, "about": filler})
+    with pytest.raises(ValueError, match="results"):
+        validate_copy({**COPY, "about": "This process ensures long-term durability."})
+    # Seen live on HVAC Insights: "message through our website" — this page is the website, and it has no form.
+    for missing in ("Call us or message through our website.", "Fill in the contact form.", "Book online in a minute.", "Text us a photo."):
+        with pytest.raises(ValueError, match="contact"):
+            validate_copy({**COPY, "about": missing})
+    # Seen live on Pool Professionals: two services that describe the same work.
+    twin = {**COPY["services"][1], "title": "Tile & Coping",
+            "description": "Repair cracked tiles and damaged coping around pools. Seal the joints to prevent water damage under the deck."}
+    same = {**COPY["services"][0], "title": "Pool Repair",
+            "description": "Fix cracked tiles and damaged coping around pools. Replace broken tiles and repair leaking joints along the deck."}
+    with pytest.raises(ValueError, match="same work"):
+        validate_copy({**COPY, "services": [same, twin, COPY["services"][2]]})
+    # Seen live on HVAC Insights: the tagline repeated the subheadline. The highlights stand in.
+    out = validate_copy({**COPY, "tagline": COPY["hero_subheadline"]})
+    assert out["tagline"] == "Baked by hand · Small batches · Cakes to order"
+    # Seen live: Title Case subheadlines and buttons ("Pool Repairs, Tile Work, and Spa Maintenance in Jupiter", "Get in Touch").
+    out = make_copy_validator("", "Jupiter")({**COPY, "hero_subheadline": "Pool Repairs, Tile Work, and Spa Maintenance in Jupiter",
+                                               "cta_primary": "Get in Touch", "cta_secondary": "Ask About Work"})
+    assert out["hero_subheadline"] == "Pool repairs, tile work, and spa maintenance in Jupiter"
+    assert (out["cta_primary"], out["cta_secondary"]) == ("Get in touch", "Ask about work")
     # The page title always carries the business's name (seen live: "Roof Repair & Paver Services").
     assert "Crumb & Co Bakery" in validate_copy({**COPY, "seo_title": "Bread and cakes baked by hand"})["seo_title"]
     assert len(validate_copy({**COPY, "seo_title": "Bread, pastries and celebration cakes baked by hand every day"})["seo_title"]) <= 70

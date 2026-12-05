@@ -78,8 +78,13 @@ _INVENTED = [
     # Seen live: "Leak-free roofs", "Long-lasting results", "lasts years", "avoid summer power outages", "no surprises".
     (re.compile(
         r"\b(leak[- ]free|long[- ]lasting|lasts? (for )?(years|decades)|(worry|stress|trouble)[- ]free|no (more )?(surprises|worries|stress)|"
-        r"never (leaks?|breaks?|fails?)|power outages?)\b", re.I),
+        r"never (leaks?|breaks?|fails?)|power outages?|long[- ]term (durability|protection|results|life)|ensures? (long|lasting|durab)\w*)\b", re.I),
      "promises about results"),
+    # Seen live on HVAC Insights: "message through our website". The page is the website and has no form.
+    (re.compile(
+        r"\b((through|on|via|from) (our|the) (website|site|app|form|portal)|contact form|online (form|booking)|book online|"
+        r"message us|text us|whatsapp|live chat|dm us)\b", re.I),
+     "contact methods the page does not have (only the phone and email shown)"),
     # Seen live on Wavelength: "homes and businesses", "residential and commercial properties" — nobody said so.
     (re.compile(r"\b(commercial|businesses|offices|industrial)\b", re.I), "who they work for"),
 ]
@@ -109,7 +114,9 @@ _STOCK = re.compile(
     # Seen live on Aqua-Tec's rebuild: "Our team knows local problems."
     r"our (team|crew)s? knows?|"
     # Seen live on Wavelength: "Let us help with your electrical projects."
-    r"let us help|(we're|we are) here to help|happy to help|help (you )?with (all )?your|your [\w-]+ projects)\b",
+    r"let us help|(we're|we are) here to help|happy to help|help (you )?with (all )?your|your [\w-]+ projects|"
+    # Seen live on the second review: "discuss your needs", "Local Electricians", "Reliable service".
+    r"your needs|local (electricians?|roofers?|plumbers?|contractors?|technicians?|experts?|team)|reliable|dependable)\b",
     re.I,
 )
 
@@ -214,6 +221,25 @@ def invented_facts(text: str, allowed: str = "") -> list[str]:
     return found
 
 
+SERVICE_MIN_WORDS = 16
+ABOUT_MIN_WORDS = 32
+_COMMON = {"with", "from", "that", "this", "your", "their", "them", "into", "around", "about", "each", "every", "make", "keep"}
+
+
+def same_work(services: list[dict[str, str]]) -> tuple[str, str] | None:
+    """Two services whose descriptions share most of their words (seen live: 'Pool Repair' and 'Tile & Coping'
+    both 'fix cracked tiles and damaged coping around pools')."""
+    def words(text: str) -> set[str]:
+        return {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", text.lower()) if w not in _COMMON}
+
+    for i, first in enumerate(services):
+        for second in services[i + 1:]:
+            a, b = words(first["description"]), words(second["description"])
+            if a and b and len(a & b) / len(a | b) >= 0.45:
+                return first["title"], second["title"]
+    return None
+
+
 def research_notes(text: str) -> list[str]:
     """Words from our lead research that the copy repeats (refused, whatever the facts say)."""
     return list(dict.fromkeys(m.group(0) for m in _RESEARCH.finditer(text)))[:4]
@@ -266,6 +292,11 @@ def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -
         # Seen live: the same line twice, and an 8B model repeats it after being told. The tagline is
         # only a small line in the footer, so the subheadline stands in rather than failing the build.
         content["tagline"] = content["hero_subheadline"][:120]
+    elif content["tagline"].strip(" .!").lower() == content["hero_subheadline"].strip(" .!").lower():
+        content["tagline"] = ""  # seen live on HVAC Insights; the highlights stand in once they are read
+    keep = f"{location} {content['business_name']}"
+    for key in ("hero_subheadline", "cta_primary", "cta_secondary"):
+        content[key] = sentence_case(content[key], keep)  # seen live: "Get in Touch", "Pool Repairs, Tile Work, and ..."
     services = data.get("services")
     if not isinstance(services, list) or not 3 <= len(services) <= 4:
         raise ValueError("services must be a list of 3 or 4 items")
@@ -300,6 +331,14 @@ def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -
     content["highlights"] = [_text(h, "highlights", 40) for h in highlights]
     if any(len(h.split()) > 6 for h in content["highlights"]):
         raise ValueError("each highlight is at most 6 words")
+    if not content["tagline"]:
+        content["tagline"] = " · ".join(content["highlights"][:3])[:120]
+    same = same_work(content["services"])
+    if same:
+        raise ValueError(
+            f"'{same[0]}' and '{same[1]}' describe the same work: give each service its own jobs (what goes wrong, what you do "
+            "about it) so no two descriptions repeat each other"
+        )
     content["local_note"] = _text(data.get("local_note"), "local_note", 420)
     # Seen live: "HVAC System Help Available". Title Case is fixed here; a bland headline is refused.
     content["hero_headline"] = sentence_case(content["hero_headline"], f"{location} {content['business_name']}")
@@ -359,12 +398,19 @@ def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -
             "details about how they operate"
         )
     # Length last: what the copy says matters more than how much of it there is.
+    # Seen live: the model writes just over whatever the minimum is (11-word services, an 18-word about),
+    # so the minimums sit close to what the prompt asks for.
     for service in content["services"]:
-        if len(service["description"].split()) < 10:
-            # Seen live: "Update plumbing fixtures. Replace old tiles." beside a large photo left the row empty.
-            raise ValueError(f"the description of '{service['title']}' is too short: write 2 sentences, 20-35 words, about that work")
-    if len(content["about"].split()) < 18:
-        raise ValueError("about must be 3-4 sentences (at least 18 words) about the work they do and where")  # seen live: 13 words
+        if len(service["description"].split()) < SERVICE_MIN_WORDS:
+            raise ValueError(
+                f"the description of '{service['title']}' is too short ({len(service['description'].split())} words): write 2 "
+                "sentences, 20-35 words, about that work — what goes wrong and what you do about it"
+            )
+    if len(content["about"].split()) < ABOUT_MIN_WORDS:
+        raise ValueError(
+            f"about is too short ({len(content['about'].split())} words): write 3-4 sentences, 40-70 words, about the work they "
+            "do, the homes they do it in and where"
+        )
     return content
 
 
@@ -453,6 +499,8 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         "  wrong) — general knowledge about the trade and the area, not claims about this business.",
         "- FAQs: general questions about the work itself (what it involves, how to start). NOT about delivery, opening hours,",
         "  prices, booking, payment or location; answers stay general and invite them to get in touch.",
+        "- People get in touch only by phone or email: never mention a website, form, app, text messages or online booking.",
+        "- Each service describes different jobs from the others: no two descriptions repeat the same work.",
         "- Photos: hero_image_prompt for the top of the page, and each service's own image_prompt showing that service.",
         "  Plain, candid photos of the actual work: ordinary daylight, real",
         "  materials, no posed people, no faces in close-up, and NO text, signs, letters or logos in the image.",

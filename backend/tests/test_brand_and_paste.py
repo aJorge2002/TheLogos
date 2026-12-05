@@ -92,7 +92,7 @@ def test_copy_prompt_uses_what_the_owner_knows():
 def test_owner_facts_are_allowed_invented_ones_are_not():
     facts = "Serving Loxahatchee since 1990. Licensed and insured."
     validate = make_copy_validator(facts)
-    ok = validate({**COPY, "about": "Serving Loxahatchee since 1990, licensed and insured. We repair and replace air conditioners and heat pumps in homes across the area."})
+    ok = validate({**COPY, "about": "Serving Loxahatchee since 1990, licensed and insured. We repair and replace air conditioners and heat pumps in homes across the area, from window units to ducted systems, and clean the coils while we are there."})
     assert "1990" in ok["about"]
     with pytest.raises(ValueError, match="awards"):
         validate({**COPY, "about": "Award-winning, serving Loxahatchee since 1990."})
