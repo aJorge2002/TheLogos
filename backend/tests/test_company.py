@@ -422,6 +422,9 @@ def test_second_review_of_the_rebuilt_sites():
             {**COPY["services"][1], "description": "Croissants and buns, laminated by hand overnight here."}, COPY["services"][2]]
     with pytest.raises(ValueError, match=r"'Daily bread' \(9 words\), 'Pastries' \(8 words\)"):
         validate_copy({**COPY, "services": both})
+    # Every problem in one message (seen live: 'your roofing needs' twice, then the about's length on the last try).
+    with pytest.raises(ValueError, match=r"2 problems.*\(1\) the copy uses stock phrases.*'your needs'.*\(2\) about is too short"):
+        validate_copy({**COPY, "about": "We fix roofs in West Palm Beach for your needs."})
     # Filler and result promises seen on the rebuilt sites.
     for filler in ("Contact us to discuss your needs.", "Fan and fixture work by local electricians.", "Reliable service for every home."):
         with pytest.raises(ValueError, match="stock phrases"):

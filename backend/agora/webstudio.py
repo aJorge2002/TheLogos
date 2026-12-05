@@ -265,6 +265,65 @@ def make_copy_validator(allowed: str = "", location: str = ""):
     return validate
 
 
+def content_problems(content: dict[str, Any], allowed: str, location: str, places: list[str]) -> list[str]:
+    """Everything wrong with what the copy says, so one repair round can fix all of it."""
+    problems = []
+    same = same_work(content["services"])
+    if same:
+        problems.append(
+            f"'{same[0]}' and '{same[1]}' describe the same work: give each service its own jobs (what goes wrong, what you do "
+            "about it) so no two descriptions repeat each other"
+        )
+    try:
+        check_headline(
+            content["hero_headline"],
+            " ".join([*(s["title"] for s in content["services"]), *content["highlights"], allowed, location]),
+        )
+    except ValueError as error:
+        problems.append(str(error))
+    words = json.dumps({k: v for k, v in content.items() if k != "image_prompts"}, ensure_ascii=False)
+    stock = stock_phrases(words)
+    if stock:
+        problems.append(
+            "the copy uses stock phrases that would fit any business (" + ", ".join(f"'{w}'" for w in stock) + "). Rewrite "
+            "those sentences the way the owner would say them to a neighbour: name the actual things this business works on "
+            "(from the facts and the services) and the town instead"
+        )
+    top = " ".join([content["hero_headline"], content["hero_subheadline"], content["local_note"]]).lower()
+    if places and not any(place.lower() in top for place in places):
+        problems.append(f"name the town ({' or '.join(places)}) in the hero_subheadline or the local_note")
+    leaked = research_notes(words)
+    if leaked:
+        problems.append(
+            "the copy repeats our research notes about the lead (" + ", ".join(f"'{w}'" for w in leaked) + "). Those are for "
+            "the agency, not the customer: rewrite every sentence that mentions listings, how valuable the work is, a "
+            "published email, websites or search results so it talks about the work and the customer instead"
+        )
+    found = invented_facts(words, allowed)
+    if found:
+        problems.append(
+            "the copy states facts nobody gave you — " + "; ".join(found) + ". Rewrite every sentence (headline, services, "
+            "FAQs included) that contains those words so it no longer says them; no years, awards, reviews, prices, "
+            "licences, phone numbers, guarantees, rankings, delivery, hours, promises about speed or results, or other "
+            "details about how they operate"
+        )
+    # Seen live: the model writes just over whatever the minimum is (11-word services, an 18-word about),
+    # so the minimums sit close to what the prompt asks for. Every short one is named.
+    short = [f"'{s['title']}' ({len(s['description'].split())} words)" for s in content["services"]
+             if len(s["description"].split()) < SERVICE_MIN_WORDS]
+    if short:
+        problems.append(
+            "these service descriptions are too short: " + ", ".join(short) + ". Rewrite each of them as 2 sentences, "
+            "20-35 words, about that work — what goes wrong and what you do about it"
+        )
+    if len(content["about"].split()) < ABOUT_MIN_WORDS:
+        problems.append(
+            f"about is too short ({len(content['about'].split())} words): write 3-4 sentences, 40-70 words, about the work they "
+            "do, the homes they do it in and where"
+        )
+    return problems
+
+
 def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -> dict[str, Any]:
     content: dict[str, Any] = {
         "business_name": _text(data.get("business_name"), "business_name", 120),
@@ -333,19 +392,9 @@ def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -
         raise ValueError("each highlight is at most 6 words")
     if not content["tagline"]:
         content["tagline"] = " · ".join(content["highlights"][:3])[:120]
-    same = same_work(content["services"])
-    if same:
-        raise ValueError(
-            f"'{same[0]}' and '{same[1]}' describe the same work: give each service its own jobs (what goes wrong, what you do "
-            "about it) so no two descriptions repeat each other"
-        )
     content["local_note"] = _text(data.get("local_note"), "local_note", 420)
-    # Seen live: "HVAC System Help Available". Title Case is fixed here; a bland headline is refused.
+    # Seen live: "HVAC System Help Available". Title Case is fixed here; a bland headline is refused below.
     content["hero_headline"] = sentence_case(content["hero_headline"], f"{location} {content['business_name']}")
-    check_headline(
-        content["hero_headline"],
-        " ".join([*(s["title"] for s in content["services"]), *content["highlights"], allowed, location]),
-    )
     faqs = data.get("faqs")
     if not isinstance(faqs, list) or len(faqs) != 3:
         raise ValueError("faqs must be a list of exactly 3 items")
@@ -361,18 +410,7 @@ def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -
         # Seen live: the model copied the template's labels ("hero", "installation").
         raise ValueError("each image prompt must be a full photographic description of 10-25 words, not a label")
 
-    words = json.dumps({k: v for k, v in content.items() if k != "image_prompts"}, ensure_ascii=False)
-    stock = stock_phrases(words)
-    if stock:
-        raise ValueError(
-            "the copy uses stock phrases that would fit any business (" + ", ".join(f"'{w}'" for w in stock) + "). Rewrite "
-            "those sentences the way the owner would say them to a neighbour: name the actual things this business works on "
-            "(from the facts and the services) and the town instead"
-        )
     places = towns(location)
-    top = " ".join([content["hero_headline"], content["hero_subheadline"], content["local_note"]]).lower()
-    if places and not any(place.lower() in top for place in places):
-        raise ValueError(f"name the town ({' or '.join(places)}) in the hero_subheadline or the local_note")
     rest = content["hero_subheadline"].lower()
     for place in places:
         rest = rest.replace(place.lower(), " ")
@@ -382,36 +420,15 @@ def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -
         work = [s["title"] if s["title"][:2].isupper() else s["title"][:1].lower() + s["title"][1:] for s in content["services"][:3]]
         listed = ", ".join(work[:-1]) + " and " + work[-1] if len(work) > 1 else work[0]
         content["hero_subheadline"] = f"{listed[:1].upper()}{listed[1:]} in {content['hero_subheadline'].strip(' .')}."
-    leaked = research_notes(words)
-    if leaked:
+
+    # What the copy says, all at once: told one problem per answer, an 8B model fixes that one and the rest
+    # only come up after the tries run out (seen live: 'your roofing needs' twice, then the length of the about).
+    problems = content_problems(content, allowed, location, places)
+    if problems:
+        if len(problems) == 1:
+            raise ValueError(problems[0])
         raise ValueError(
-            "the copy repeats our research notes about the lead (" + ", ".join(f"'{w}'" for w in leaked) + "). Those are for "
-            "the agency, not the customer: rewrite every sentence that mentions listings, how valuable the work is, a "
-            "published email, websites or search results so it talks about the work and the customer instead"
-        )
-    found = invented_facts(words, allowed)
-    if found:
-        raise ValueError(
-            "the copy states facts nobody gave you — " + "; ".join(found) + ". Rewrite every sentence (headline, services, "
-            "FAQs included) that contains those words so it no longer says them; no years, awards, reviews, prices, "
-            "licences, phone numbers, guarantees, rankings, delivery, hours, promises about speed or results, or other "
-            "details about how they operate"
-        )
-    # Length last: what the copy says matters more than how much of it there is.
-    # Seen live: the model writes just over whatever the minimum is (11-word services, an 18-word about),
-    # so the minimums sit close to what the prompt asks for.
-    # All of them at once (seen live: told about one, the model lengthened only that one, four times running).
-    short = [f"'{s['title']}' ({len(s['description'].split())} words)" for s in content["services"]
-             if len(s["description"].split()) < SERVICE_MIN_WORDS]
-    if short:
-        raise ValueError(
-            "these service descriptions are too short: " + ", ".join(short) + ". Rewrite each of them as 2 sentences, "
-            "20-35 words, about that work — what goes wrong and what you do about it"
-        )
-    if len(content["about"].split()) < ABOUT_MIN_WORDS:
-        raise ValueError(
-            f"about is too short ({len(content['about'].split())} words): write 3-4 sentences, 40-70 words, about the work they "
-            "do, the homes they do it in and where"
+            f"{len(problems)} problems, fix all of them in one answer: " + " ".join(f"({i}) {p}." for i, p in enumerate(problems, 1))
         )
     return content
 
