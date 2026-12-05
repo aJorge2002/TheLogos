@@ -417,6 +417,11 @@ def test_second_review_of_the_rebuilt_sites():
     thin = [{**COPY["services"][0], "description": "Fix leaks and damaged shingles. Replace faulty flashing and seal edges."}, *COPY["services"][1:]]
     with pytest.raises(ValueError, match="description"):
         validate_copy({**COPY, "services": thin})
+    # Every short one is named at once (seen live: told about one, the model fixed only that one, four times running).
+    both = [{**COPY["services"][0], "description": "Sourdough and rye loaves, baked before dawn each day."},
+            {**COPY["services"][1], "description": "Croissants and buns, laminated by hand overnight here."}, COPY["services"][2]]
+    with pytest.raises(ValueError, match=r"'Daily bread' \(9 words\), 'Pastries' \(8 words\)"):
+        validate_copy({**COPY, "services": both})
     # Filler and result promises seen on the rebuilt sites.
     for filler in ("Contact us to discuss your needs.", "Fan and fixture work by local electricians.", "Reliable service for every home."):
         with pytest.raises(ValueError, match="stock phrases"):

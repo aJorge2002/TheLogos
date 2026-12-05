@@ -400,12 +400,14 @@ def validate_copy(data: dict[str, Any], allowed: str = "", location: str = "") -
     # Length last: what the copy says matters more than how much of it there is.
     # Seen live: the model writes just over whatever the minimum is (11-word services, an 18-word about),
     # so the minimums sit close to what the prompt asks for.
-    for service in content["services"]:
-        if len(service["description"].split()) < SERVICE_MIN_WORDS:
-            raise ValueError(
-                f"the description of '{service['title']}' is too short ({len(service['description'].split())} words): write 2 "
-                "sentences, 20-35 words, about that work — what goes wrong and what you do about it"
-            )
+    # All of them at once (seen live: told about one, the model lengthened only that one, four times running).
+    short = [f"'{s['title']}' ({len(s['description'].split())} words)" for s in content["services"]
+             if len(s["description"].split()) < SERVICE_MIN_WORDS]
+    if short:
+        raise ValueError(
+            "these service descriptions are too short: " + ", ".join(short) + ". Rewrite each of them as 2 sentences, "
+            "20-35 words, about that work — what goes wrong and what you do about it"
+        )
     if len(content["about"].split()) < ABOUT_MIN_WORDS:
         raise ValueError(
             f"about is too short ({len(content['about'].split())} words): write 3-4 sentences, 40-70 words, about the work they "
