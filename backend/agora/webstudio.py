@@ -292,6 +292,13 @@ def content_problems(content: dict[str, Any], allowed: str, location: str, place
     top = " ".join([content["hero_headline"], content["hero_subheadline"], content["local_note"]]).lower()
     if places and not any(place.lower() in top for place in places):
         problems.append(f"name the town ({' or '.join(places)}) in the hero_subheadline or the local_note")
+    # Seen live on HVAC Insights: "...in Riviera Beach homes" at the end of every service reads as keyword stuffing.
+    stuffed = [s["title"] for s in content["services"] if any(place.lower() in s["description"].lower() for place in places)]
+    if len(stuffed) > 1:
+        problems.append(
+            "the town is repeated in the descriptions of " + ", ".join(f"'{t}'" for t in stuffed) + ": the headline and the "
+            "local note already say where they work, so leave the town out of the service descriptions"
+        )
     leaked = research_notes(words)
     if leaked:
         problems.append(
@@ -790,7 +797,10 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
             subject = category if slot == "hero" else content["services"][i - 1]["title"].lower()
             # Seen live: "a photograph for a website" makes the model paint a web page with fake text.
             # Seen live: "taken on a phone" put a phone in every worker's hand.
-            prompt = f"Candid documentary photo of a real job, {subject}. {content['image_prompts'][i]}. Ordinary daylight, unposed, true-to-life colours"
+            # Seen live: "Spa with visible jets and filters" became a man bathing in the spa. This model ignores
+            # negative prompts, so the prompt itself says who is in the picture and what they are doing.
+            prompt = (f"Candid documentary photo of a real job, {subject}. A tradesperson in work clothes, using tools, does the work. "
+                      f"{content['image_prompts'][i]}. Nobody swimming, bathing or relaxing. Ordinary daylight, unposed, true-to-life colours")
             request = ImageRequest(prompt=prompt, negative_prompt=PHOTO_NEGATIVE, size="banner" if slot == "hero" else "landscape", quality="standard")
             failure = None
             try:

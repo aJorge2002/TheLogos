@@ -86,6 +86,15 @@ Each entry: decision — reason. Newest first within each group.
   graphics fault (Ollama: "GPU discovery watchdog timed out") the model trickled tokens on the
   processor, so the 300 s per-read timeout never fired and a build sat for 30 minutes. Chat is not
   limited: the owner watches it and has Stop.
+- **Web Studio copy repair reports every problem at once** (2026-12-04): qwen3:8b fixes exactly what
+  it is told, so one problem per answer used up the four tries before later ones (an about's length)
+  came up. What the copy says (stock phrases, invented facts, research notes, the same work twice,
+  the town in more than one service, lengths) goes back in one numbered message; malformed JSON or
+  missing fields still stop at once. Minimums sit near what is asked (services 16 words, about 32)
+  because the model writes just over whatever the minimum is. Facts and the personality line are
+  both filtered for research notes ("Neighbors recommend…" became "Neighbors say our work looks
+  good"). Photos name a tradesperson with tools in the prompt itself: Z-Image Turbo ignores negative
+  prompts, and a spa photo came back with a man bathing in it.
 - **The page follows the owner's reference trade sites** (2026-12-03), replacing the 2026-12-02
   rows-and-strip layout: dark diagonal hero, quote card, photo cards, steps band. The references'
   trust devices (badges, brands, stars, years, coupons, "24/7") are not copied: they would be

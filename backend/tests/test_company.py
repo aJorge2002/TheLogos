@@ -425,6 +425,12 @@ def test_second_review_of_the_rebuilt_sites():
     # Every problem in one message (seen live: 'your roofing needs' twice, then the about's length on the last try).
     with pytest.raises(ValueError, match=r"2 problems.*\(1\) the copy uses stock phrases.*'your needs'.*\(2\) about is too short"):
         validate_copy({**COPY, "about": "We fix roofs in West Palm Beach for your needs."})
+    # Seen live on HVAC Insights: the town at the end of every service description.
+    stuffed = [{**s, "description": s["description"] + " Fresh every day in Leeds."} for s in COPY["services"]]
+    with pytest.raises(ValueError, match="town is repeated"):
+        make_copy_validator("", "Leeds")({**COPY, "services": stuffed, "hero_subheadline": "Loaves and cakes made by hand in Leeds."})
+    once = [{**COPY["services"][0], "description": COPY["services"][0]["description"] + " Delivered across Leeds."}, *COPY["services"][1:]]
+    assert make_copy_validator("", "Leeds")({**COPY, "services": once, "hero_subheadline": "Loaves and cakes made by hand in Leeds."})
     # Filler and result promises seen on the rebuilt sites.
     for filler in ("Contact us to discuss your needs.", "Fan and fixture work by local electricians.", "Reliable service for every home."):
         with pytest.raises(ValueError, match="stock phrases"):
@@ -692,6 +698,8 @@ def test_service_photos_show_the_service_not_the_whole_trade(app, company):
     run(company, order["id"])
     prompts = [r.prompt for r in app.state.images.requests]
     assert "Candid documentary photo of a real job, daily bread." in prompts[1]
+    # Seen live: "Spa with visible jets and filters" became a man bathing in it; this model ignores negative prompts.
+    assert "tradesperson in work clothes, using tools" in prompts[1] and "Nobody swimming, bathing or relaxing" in prompts[1]
     assert all(p.split(".")[0].count(":") == 0 for p in prompts[1:])
 
 
