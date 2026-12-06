@@ -437,7 +437,7 @@ def test_second_review_of_the_rebuilt_sites():
     with pytest.raises(ValueError, match=r'faqs\[2\]\.answer: "Call to discuss your needs\."'):
         validate_copy({**COPY, "faqs": faqs})
     # Filler and result promises seen on the rebuilt sites.
-    for filler in ("Contact us to discuss your needs.", "Fan and fixture work by local electricians.", "Reliable service for every home."):
+    for filler in ("Contact us to discuss your needs.", "Call us to discuss your tree care needs.","Fan and fixture work by local electricians.", "Reliable service for every home."):
         with pytest.raises(ValueError, match="stock phrases"):
             validate_copy({**COPY, "about": filler})
     with pytest.raises(ValueError, match="results"):

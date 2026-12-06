@@ -108,7 +108,7 @@ _STOCK = re.compile(
     r"state[- ]of[- ]the[- ]art|cutting[- ]edge|unparalleled|second to none|look no further|elevate|robust|"
     r"above and beyond|exceed(s|ing)? (your )?expectations|all (of )?your [\w -]{0,25}needs|"
     # Seen live on Aqua-Tec: "trusted care", "real work for real customers", "Why choose local service?"
-    r"trusted (care|service|partner|team)|real (work|results|customers)|why choose|your [\w']+'?s? needs|"
+    r"trusted (care|service|partner|team)|real (work|results|customers)|why choose|your ([\w'-]+ ){1,3}needs|"
     # Seen live on the rebuilt sites: "done right, no extra steps", "local pros", "No fancy terms", "Fix your day".
     r"(no|without) extra steps|no (rush|fuss|fancy terms)|local pros?|done right|fix your day|honest work|simple fixes|just fixes|"
     # Seen live on Aqua-Tec's rebuild: "Our team knows local problems."
