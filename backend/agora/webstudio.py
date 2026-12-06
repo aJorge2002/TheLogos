@@ -512,7 +512,9 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         "What we know about the business (nothing else is known):",
         *known,
         "",
-        f"Design direction: {theme_label}. Short, scannable copy; a clear visual hierarchy from headline to call to action.",
+        # Seen live: "Short, scannable copy" won over the length rules, and an about stayed at 23 words four times.
+        f"Design direction: {theme_label}. Plain, specific copy in short sentences, saying enough that a customer knows what "
+        "the work involves; a clear visual hierarchy from headline to call to action.",
     ]
     if design_notes:
         lines += ["Notes from our design lectures to apply:", *[f"- {n}" for n in design_notes], ""]
@@ -552,6 +554,10 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
         "- FAQs: general questions about the work itself (what it involves, how to start). NOT about delivery, opening hours,",
         "  prices, booking, payment or location; answers stay general and invite them to get in touch.",
         "- People get in touch only by phone or email: never mention a website, form, app, text messages or online booking.",
+        "- Write what they do, never what they do not do: these rules are for you, not the page (seen: 'No forms or online",
+        "  booking required', 'No commercial work unless specified').",
+        "- If few facts are known, fill the about with the work itself: what goes wrong with the roofs, pools or trees here,",
+        "  and what they do about it.",
         "- Each service describes different jobs from the others: no two descriptions repeat the same work.",
         "- Photos: hero_image_prompt for the top of the page, and each service's own image_prompt showing that service.",
         "  Plain, candid photos of the actual work: ordinary daylight, real",

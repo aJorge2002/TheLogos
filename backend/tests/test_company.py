@@ -569,6 +569,8 @@ def test_build_from_a_name_makes_a_site_and_hands_off_to_outreach(app, company, 
     assert "phone" not in app.state.images.requests[1].prompt and "sourdough loaves" in app.state.images.requests[1].prompt and "croissants" in app.state.images.requests[2].prompt
     copy_prompt = next(p for p in provider.prompts if "You write the copy" in p)
     assert "research notes" in copy_prompt and "what the business's name says" in copy_prompt
+    # Seen live: "Short, scannable copy" won over the length rules; our rules came back as "No forms or online booking".
+    assert "scannable" not in copy_prompt and "never what they do not do" in copy_prompt
     assert "user interface" in app.state.images.requests[1].negative_prompt and "holding a phone" in app.state.images.requests[1].negative_prompt
     record = json.loads((folder / "site.json").read_text(encoding="utf-8"))
     assert record["theme"] == "editorial" and record["category"] == "bakery"
