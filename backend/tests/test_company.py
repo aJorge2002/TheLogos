@@ -431,6 +431,11 @@ def test_second_review_of_the_rebuilt_sites():
         make_copy_validator("", "Leeds")({**COPY, "services": stuffed, "hero_subheadline": "Loaves and cakes made by hand in Leeds."})
     once = [{**COPY["services"][0], "description": COPY["services"][0]["description"] + " Delivered across Leeds."}, *COPY["services"][1:]]
     assert make_copy_validator("", "Leeds")({**COPY, "services": once, "hero_subheadline": "Loaves and cakes made by hand in Leeds."})
+    # Each phrase is shown where it is (seen live: told only "'your needs'", the model kept "Call to discuss your
+    # needs" in an FAQ answer four times running).
+    faqs = [*COPY["faqs"][:2], {"question": "How do I start?", "answer": "Call to discuss your needs. We will talk it through."}]
+    with pytest.raises(ValueError, match=r'faqs\[2\]\.answer: "Call to discuss your needs\."'):
+        validate_copy({**COPY, "faqs": faqs})
     # Filler and result promises seen on the rebuilt sites.
     for filler in ("Contact us to discuss your needs.", "Fan and fixture work by local electricians.", "Reliable service for every home."):
         with pytest.raises(ValueError, match="stock phrases"):

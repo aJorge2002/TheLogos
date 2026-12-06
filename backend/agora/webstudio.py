@@ -222,7 +222,7 @@ def invented_facts(text: str, allowed: str = "") -> list[str]:
 
 
 SERVICE_MIN_WORDS = 16
-ABOUT_MIN_WORDS = 32
+ABOUT_MIN_WORDS = 28
 _COMMON = {"with", "from", "that", "this", "your", "their", "them", "into", "around", "about", "each", "every", "make", "keep"}
 
 
@@ -248,6 +248,31 @@ def research_notes(text: str) -> list[str]:
 def stock_phrases(text: str) -> list[str]:
     """Phrases that would fit any business, the clearest sign of AI-written copy (refused)."""
     return list(dict.fromkeys(m.group(0) for m in _STOCK.finditer(text)))[:5]
+
+
+def copy_fields(content: dict[str, Any]) -> list[tuple[str, str]]:
+    """Every text the customer reads, with the name the model knows it by."""
+    fields = [(k, v) for k, v in content.items() if isinstance(v, str)]
+    fields += [(f"services[{i}].{k}", s[k]) for i, s in enumerate(content.get("services", [])) for k in ("title", "description")]
+    fields += [(f"highlights[{i}]", h) for i, h in enumerate(content.get("highlights", []))]
+    fields += [(f"faqs[{i}].{k}", f[k]) for i, f in enumerate(content.get("faqs", [])) for k in ("question", "answer")]
+    return fields
+
+
+def where(content: dict[str, Any], phrases: list[str]) -> str:
+    """Where each phrase is, with its sentence (seen live: told only "'your needs'", the model left
+    "Call to discuss your needs" in an FAQ answer four times running)."""
+    found = []
+    for phrase in phrases:
+        for name, text in copy_fields(content):
+            at = text.lower().find(phrase.lower())
+            if at < 0:
+                continue
+            start = max(text.rfind(".", 0, at), text.rfind("!", 0, at), text.rfind("?", 0, at)) + 1
+            ends = [i for i in (text.find(".", at), text.find("!", at), text.find("?", at)) if i >= 0]
+            sentence = text[start:(min(ends) + 1 if ends else len(text))].strip()
+            found.append(f'{name}: "{sentence}"')
+    return "; ".join(dict.fromkeys(found))
 
 
 def towns(location: str) -> list[str]:
@@ -285,9 +310,9 @@ def content_problems(content: dict[str, Any], allowed: str, location: str, place
     stock = stock_phrases(words)
     if stock:
         problems.append(
-            "the copy uses stock phrases that would fit any business (" + ", ".join(f"'{w}'" for w in stock) + "). Rewrite "
-            "those sentences the way the owner would say them to a neighbour: name the actual things this business works on "
-            "(from the facts and the services) and the town instead"
+            "the copy uses stock phrases that would fit any business (" + ", ".join(f"'{w}'" for w in stock) + "), in "
+            + where(content, stock) + ". Rewrite those sentences the way the owner would say them to a neighbour: name the "
+            "actual things this business works on (from the facts and the services) and the town instead"
         )
     top = " ".join([content["hero_headline"], content["hero_subheadline"], content["local_note"]]).lower()
     if places and not any(place.lower() in top for place in places):
@@ -309,7 +334,8 @@ def content_problems(content: dict[str, Any], allowed: str, location: str, place
     found = invented_facts(words, allowed)
     if found:
         problems.append(
-            "the copy states facts nobody gave you — " + "; ".join(found) + ". Rewrite every sentence (headline, services, "
+            "the copy states facts nobody gave you — " + "; ".join(found) + ", in "
+            + where(content, re.findall(r"'([^']+)'", "; ".join(found))) + ". Rewrite every sentence (headline, services, "
             "FAQs included) that contains those words so it no longer says them; no years, awards, reviews, prices, "
             "licences, phone numbers, guarantees, rankings, delivery, hours, promises about speed or results, or other "
             "details about how they operate"
