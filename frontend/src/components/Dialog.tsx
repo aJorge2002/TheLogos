@@ -10,19 +10,34 @@ interface DialogProps {
 
 export function Dialog({ title, onClose, children, wide }: DialogProps) {
   const panel = useRef<HTMLDivElement>(null);
+  // Kept in a ref: the page behind re-renders often, and that must not take the focus from a field.
+  const close = useRef(onClose);
+  close.current = onClose;
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     panel.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") close.current();
+      if (event.key !== "Tab" || !panel.current) return;
+      // Keep Tab inside the dialog: what is behind it cannot be used while it is open.
+      const inside = [...panel.current.querySelectorAll<HTMLElement>("a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary")];
+      const [first, last] = [inside[0], inside[inside.length - 1]];
+      const at = document.activeElement;
+      if (event.shiftKey && (at === first || at === panel.current)) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && (at === last || !panel.current.contains(at))) {
+        event.preventDefault();
+        first?.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
       previous?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-6" onMouseDown={onClose}>
@@ -33,17 +48,17 @@ export function Dialog({ title, onClose, children, wide }: DialogProps) {
         aria-label={title}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
-        className={`flex max-h-[92vh] w-full flex-col rounded-t-xl border border-line bg-ash shadow-2xl focus:outline-none sm:rounded-xl ${
-          wide ? "sm:max-w-3xl" : "sm:max-w-md"
+        className={`flex w-full flex-col rounded-t-lg border border-line-strong bg-ash shadow-2xl focus:outline-none sm:rounded-lg ${
+          wide ? "h-[92vh] sm:h-[80vh] sm:max-w-4xl" : "max-h-[92vh] sm:max-w-md"
         }`}
       >
-        <div className="flex items-center justify-between border-b border-line px-5 py-3">
-          <h2 className="font-serif text-lg text-ivory">{title}</h2>
+        <div className="flex items-center justify-between border-b border-line py-2 pr-3 pl-5">
+          <h2 className="text-sm font-semibold text-ivory">{title}</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
             <CloseIcon />
           </button>
         </div>
-        <div className="overflow-y-auto">{children}</div>
+        <div className={wide ? "flex min-h-0 flex-1 flex-col" : "overflow-y-auto"}>{children}</div>
       </div>
     </div>
   );

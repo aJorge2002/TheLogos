@@ -72,7 +72,7 @@ describe("ToolCallCard", () => {
     };
     render(<ToolCallCard call={script} approval={danger} live onDecide={() => {}} />);
     expect(screen.getByText("Allow The Logos to run this Python script?")).toBeTruthy();
-    expect(screen.getByText(/os\.remove\('notes\.txt'\)/)).toBeTruthy();
+    expect(screen.getByTestId("tool-call").querySelector("pre")!.textContent).toContain("os.remove('notes.txt')");
     expect(screen.getByText("python")).toBeTruthy();
     expect(screen.getByText("Safeguard: this deletes or moves files")).toBeTruthy();
     // A safeguard approval can only be given once, never for the whole conversation.

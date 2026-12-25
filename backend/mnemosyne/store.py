@@ -18,12 +18,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 DEFAULT_TITLE = "New conversation"
 MAX_TITLE_LENGTH = 200
 
 ROLES = ("system", "user", "assistant", "tool")
 STATUSES = ("complete", "streaming", "cancelled", "error", "interrupted")
+ORIGINS = ("chat", "department")
 
 # The V1 schema, kept verbatim: new databases are created at V1 and migrated forward,
 # so the migration path is exercised on every fresh install.
@@ -369,7 +370,24 @@ PRAGMA user_version = 10;
 COMMIT;
 """
 
-_JSON_MESSAGE_FIELDS = ("tool_calls", "attachments", "citations")
+# V11: what a reply cost (tokens, speed, time: see backend/nous/metrics.py), and which conversations are
+# a department's working transcript rather than a chat. Seen live: 81 of the owner's 83 "chats" were
+# transcripts of site builds, so the history could not be used. Transcripts created before this version
+# are recognised by their title and by the prompt they start with (every department prompt opens with
+# today's date); one the owner renamed or started himself stays a chat.
+_MIGRATE_V11 = """
+BEGIN;
+ALTER TABLE messages ADD COLUMN stats TEXT;         -- JSON, on assistant messages
+ALTER TABLE conversations ADD COLUMN origin TEXT NOT NULL DEFAULT 'chat';   -- chat | department
+UPDATE conversations SET origin = 'department'
+WHERE id IN (SELECT conversation_id FROM work_orders WHERE conversation_id IS NOT NULL)
+   OR ((title LIKE 'Director · %' OR title LIKE 'Sales · %' OR title LIKE 'Web Studio · %' OR title LIKE 'Outreach · %')
+       AND (SELECT m.content FROM messages m WHERE m.conversation_id = conversations.id ORDER BY m.id LIMIT 1) LIKE 'Today is %');
+PRAGMA user_version = 11;
+COMMIT;
+"""
+
+_JSON_MESSAGE_FIELDS = ("tool_calls", "attachments", "citations", "stats")
 
 
 def utcnow() -> str:
@@ -385,7 +403,7 @@ def _clean_title(title: str | None) -> str:
 _NEXT_ACTIVITY = "SELECT COALESCE(MAX(activity), 0) + 1 FROM conversations"
 
 _CONVERSATION_COLUMNS = """
-    c.id, c.title, c.provider, c.model, c.created_at, c.updated_at,
+    c.id, c.title, c.provider, c.model, c.origin, c.created_at, c.updated_at,
     (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count
 """
 
@@ -471,6 +489,11 @@ class Mnemosyne:
                 if not fresh:
                     self._backup(conn, version)
                 conn.executescript(_MIGRATE_V10)
+                version = 10
+            if version < 11:
+                if not fresh:
+                    self._backup(conn, version)
+                conn.executescript(_MIGRATE_V11)
         finally:
             conn.close()
 
@@ -488,23 +511,27 @@ class Mnemosyne:
     # --- conversations --------------------------------------------------
 
     def create_conversation(
-        self, title: str | None = None, provider: str | None = None, model: str | None = None
+        self, title: str | None = None, provider: str | None = None, model: str | None = None, *, origin: str = "chat"
     ) -> dict[str, Any]:
+        if origin not in ORIGINS:
+            raise ValueError(f"Invalid origin: {origin!r}")
         now = utcnow()
         with self._connect() as conn:
             cursor = conn.execute(
-                "INSERT INTO conversations (title, provider, model, activity, created_at, updated_at) "
-                f"VALUES (?, ?, ?, ({_NEXT_ACTIVITY}), ?, ?)",
-                (_clean_title(title), provider, model, now, now),
+                "INSERT INTO conversations (title, provider, model, origin, activity, created_at, updated_at) "
+                f"VALUES (?, ?, ?, ?, ({_NEXT_ACTIVITY}), ?, ?)",
+                (_clean_title(title), provider, model, origin, now, now),
             )
             conversation_id = cursor.lastrowid
         return self.get_conversation(conversation_id)  # type: ignore[return-value]
 
-    def list_conversations(self) -> list[dict[str, Any]]:
+    def list_conversations(self, origin: str | None = None) -> list[dict[str, Any]]:
+        """Most recent first; ``origin`` keeps only chats or only departments' transcripts."""
         with self._connect() as conn:
             rows = conn.execute(
                 f"SELECT {_CONVERSATION_COLUMNS} FROM conversations c "
-                "ORDER BY c.activity DESC, c.id DESC"
+                "WHERE ? IS NULL OR c.origin = ? ORDER BY c.activity DESC, c.id DESC",
+                (origin, origin),
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -618,6 +645,7 @@ class Mnemosyne:
         error: str | None = None,
         tool_calls: list[dict[str, Any]] | None = None,
         citations: list[dict[str, Any]] | None = None,
+        stats: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         if status is not None and status not in STATUSES:
             raise ValueError(f"Invalid status: {status!r}")
@@ -626,11 +654,12 @@ class Mnemosyne:
                 "UPDATE messages SET content = COALESCE(?, content), "
                 "thinking = COALESCE(?, thinking), status = COALESCE(?, status), "
                 "error = COALESCE(?, error), tool_calls = COALESCE(?, tool_calls), "
-                "citations = COALESCE(?, citations) WHERE id = ?",
+                "citations = COALESCE(?, citations), stats = COALESCE(?, stats) WHERE id = ?",
                 (
                     content, thinking, status, error,
                     json.dumps(tool_calls) if tool_calls else None,
                     json.dumps(citations) if citations else None,
+                    json.dumps(stats) if stats else None,
                     message_id,
                 ),
             )

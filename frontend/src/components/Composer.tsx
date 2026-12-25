@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import type { Attachment } from "../api/types";
+import { formatTokens } from "../lib/format";
 import { AttachmentList } from "./Attachments";
 import { PaperclipIcon, SendIcon, StopIcon } from "./icons";
 
@@ -18,6 +19,23 @@ interface Props {
   onRemoveAttachment?: (attachment: Attachment) => void;
   /** Uploads still in progress. */
   attaching?: number;
+  /** Tokens the conversation takes up, and the size of the context it runs in (both reported). */
+  context?: { used: number; size: number } | null;
+}
+
+/** How full the model's context is. Older messages are condensed before it overflows. */
+function ContextMeter({ used, size }: { used: number; size: number }) {
+  const percent = Math.min(100, Math.round((used / size) * 100));
+  return (
+    <span className="flex items-center gap-1.5" title="Tokens in the model's context. The Logos condenses older messages before it fills up.">
+      <span className="h-1 w-12 overflow-hidden rounded-full bg-line-strong" aria-hidden="true">
+        <span className={`block h-full ${percent >= 80 ? "bg-amber" : "bg-parchment"}`} style={{ width: `${percent}%` }} />
+      </span>
+      <span className="tabular-nums">
+        {formatTokens(used)} of {formatTokens(size)} context
+      </span>
+    </span>
+  );
 }
 
 export function Composer({
@@ -32,12 +50,13 @@ export function Composer({
   onAttach,
   onRemoveAttachment,
   attaching = 0,
+  context = null,
 }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
-  const placeholder = disabled && disabledReason ? disabledReason : attachments.length ? "Say something about it (optional)…" : "Ask, reason, explore…";
+  const placeholder = disabled && disabledReason ? disabledReason : attachments.length ? "Say something about it (optional)…" : "Message The Logos";
 
   useEffect(() => {
     const fit = () => {
@@ -87,7 +106,7 @@ export function Composer({
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        className={`rounded-xl border bg-ash p-2 focus-within:border-bronze/60 ${dragging ? "border-bronze bg-bronze/5" : "border-line"}`}
+        className={`rounded-lg border bg-ash p-1.5 focus-within:border-muted ${dragging ? "border-parchment bg-charcoal" : "border-line-strong"}`}
       >
         {(attachments.length > 0 || attaching > 0) && (
           <div className="px-1 pt-1 pb-2">
@@ -100,7 +119,7 @@ export function Composer({
             <>
               <button
                 type="button"
-                className="icon-btn h-10 w-10 shrink-0"
+                className="icon-btn h-9 w-9"
                 onClick={() => fileInput.current?.click()}
                 disabled={disabled || streaming}
                 aria-label="Attach files"
@@ -131,22 +150,23 @@ export function Composer({
             onKeyDown={onKeyDown}
             placeholder={placeholder}
             aria-label="Message"
-            className="max-h-60 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-ivory placeholder:text-muted/70 focus:outline-none"
+            className="max-h-60 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[15px] text-ivory placeholder:text-muted focus:outline-none"
           />
           {streaming ? (
-            <button type="button" onClick={onStop} className="btn-ghost h-10 shrink-0" aria-label="Stop generating">
+            <button type="button" onClick={onStop} className="btn-ghost h-9 shrink-0" aria-label="Stop generating">
               <StopIcon size={14} /> Stop
             </button>
           ) : (
-            <button type="button" onClick={onSend} disabled={!canSend} className="btn-primary h-10 w-10 shrink-0 px-0" aria-label="Send message">
+            <button type="button" onClick={onSend} disabled={!canSend} className="btn-primary h-9 w-9 shrink-0 px-0" aria-label="Send message">
               <SendIcon size={18} />
             </button>
           )}
         </div>
       </div>
-      <p className="mt-1.5 hidden text-center text-xs text-muted/70 sm:block">
-        {streaming ? "Esc to stop" : "Enter to send · Shift+Enter for a new line"} · Conversations are stored locally
-      </p>
+      <div className="mt-1.5 flex min-h-4 items-center justify-between gap-3 px-1 text-xs text-muted">
+        <span className="max-sm:hidden">{streaming ? "Esc to stop" : "Enter to send, Shift+Enter for a new line"}</span>
+        {context && <ContextMeter {...context} />}
+      </div>
     </div>
   );
 }

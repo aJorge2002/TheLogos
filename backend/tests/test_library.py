@@ -142,6 +142,8 @@ def test_v2_database_is_migrated_with_a_backup(tmp_path):
     conn = sqlite3.connect(path)
     for table in ("context_summaries", "outreach_drafts", "sites", "work_orders", "prospect_events", "prospects", "plan_steps", "plans", "knowledge_fts", "knowledge_chunks", "knowledge_sources", "memories"):  # v5-6
         conn.execute(f"DROP TABLE {table}")
+    conn.execute("ALTER TABLE messages DROP COLUMN stats")  # added in v11
+    conn.execute("ALTER TABLE conversations DROP COLUMN origin")
     conn.execute("ALTER TABLE messages DROP COLUMN citations")  # added in v5
     conn.execute("DROP TABLE library_items")
     conn.execute("ALTER TABLE messages DROP COLUMN attachments")  # added in v4

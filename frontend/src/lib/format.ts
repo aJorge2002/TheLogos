@@ -50,3 +50,29 @@ export async function copyText(text: string): Promise<boolean> {
     return ok;
   }
 }
+
+/** A count of tokens: 940, 1,204, 16K. */
+export function formatTokens(tokens: number): string {
+  return tokens >= 10_000 ? `${Math.round(tokens / 1024)}K` : tokens.toLocaleString();
+}
+
+/** A measured time: 480 ms, 3.2 s, 1m 12s. */
+export function formatMs(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  return ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : formatDuration(ms / 1000);
+}
+
+export const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** The heading a chat is listed under, by the user's own calendar. */
+export function dayGroup(iso: string, now: Date = new Date()): string {
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((midnight(now) - midnight(new Date(iso))) / 86_400_000);
+  if (Number.isNaN(days)) return "Earlier";
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return days < 7 ? "This week" : days < 31 ? "This month" : "Earlier";
+}
+
+/** A model's size in decimal gigabytes, as ``ollama ps`` and ``ollama list`` print it. */
+export const formatModelSize = (bytes: number): string => `${(bytes / 1e9).toFixed(bytes >= 1e10 ? 0 : 1)} GB`;

@@ -2,6 +2,34 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Refinement: one coherent product (2026-12-24)
+
+- **Rebuilds are staged and swapped in** — a rebuild used to archive the live page first and then work for
+  ten minutes; one that failed or was interrupted left the business without a site (one real site was in
+  that state). A version is now made in `<site>/.staging`; the live one is replaced only at the end.
+- **A revision changes what is asked** — `revise_site` existed but nobody could ask for one, and it rewrote
+  the whole page and made four new photos. The model now gets the current copy with the request, photos are
+  reused unless the request mentions them, and an unchanged answer is refused. A colour in the request sets
+  the accent directly, because a rule is more dependable there than a model.
+- **The page is checked after it is built** — the copy had many checks, the page none. A failed check is
+  shown and logged but does not fail the order: the template is ours, so a failure is a bug to fix here,
+  not something another try by the model would repair.
+- **Nothing on a generated page waits for a scroll to be visible** — sections used to fade in on scroll and
+  were blank in print and full-page captures. They now only move.
+- **Department transcripts are not chats** (schema v11, backup first) — every build attempt created a
+  conversation, and 81 of the owner's 83 "chats" were such transcripts. They are kept whole and opened from
+  the build log.
+- **Metrics are measured or absent** — token counts, writing time and load time come from Ollama, other
+  times from a monotonic clock. GPU load is not shown: Windows has no dependable figure for a shared
+  integrated GPU. The share of a model placed on the GPU is, because Ollama reports it.
+- **Workspaces have addresses, without a router** — five routes do not justify a dependency; a small hash
+  parser gives reload, Back and links. Web Studio, Plans and Library moved out of a tab and two dialogs;
+  no section was added.
+- **One meaning per colour** — bronze was heading, button, selection and status at once, so it said nothing.
+  It now means "working". The serif stays on the wordmark.
+- **Highlighting without a library** — about 60 lines that split code into spans and never alter it, instead
+  of a dependency larger than the rest of the chat.
+
 ## Handing work off ends the tool phase (2026-12-02)
 
 - Seen live (conversation 15): after `assign_work` opened order #1 for eight sites, the chat model

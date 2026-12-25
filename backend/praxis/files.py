@@ -49,7 +49,7 @@ class FileSandbox:
         candidate = Path(raw).expanduser()
         if not self.roots and not (candidate.is_absolute() and self.read_only):
             raise ToolError(
-                "No folders are allowed yet. The user can allow one in Settings → Permissions."
+                "No folders are allowed yet. The user can allow one in Settings → Tool permissions."
             )
         if not candidate.is_absolute():
             if len(self.roots) != 1:
@@ -83,7 +83,7 @@ class FileSandbox:
         from backend.praxis.tools import ToolError
 
         if not self.roots:
-            raise ToolError("No folders are allowed yet. The user can allow one in Settings → Permissions.")
+            raise ToolError("No folders are allowed yet. The user can allow one in Settings → Tool permissions.")
         candidate = Path(raw).expanduser()
         if not candidate.is_absolute():
             if len(self.roots) != 1:

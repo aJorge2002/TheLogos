@@ -95,6 +95,7 @@ class Company:
         self._scopes: dict[str, anyio.CancelScope | None] = {d: None for d in DEPARTMENTS}
         self._wake: dict[str, asyncio.Event | None] = {d: None for d in DEPARTMENTS}
         self.running = False
+        self.stage: dict[str, str | None] = {d: None for d in DEPARTMENTS}  # what its model is doing now
         self.resuming: set[int] = set()
         self.reply_stall_s = REPLY_STALL_S
         self.reply_limit_s = REPLY_LIMIT_S
@@ -238,7 +239,7 @@ class Company:
         conversation = self.store.get_conversation(order["conversation_id"]) if order.get("conversation_id") else None
         if conversation is None:
             who = order.get("prospect_name") or f"order {order['id']}"
-            conversation = self.store.create_conversation(title=f"{DEPARTMENT_LABELS[order['department']]} · {who}")
+            conversation = self.store.create_conversation(title=f"{DEPARTMENT_LABELS[order['department']]} · {who}", origin="department")
             self.orders.set(order["id"], conversation_id=conversation["id"])
             order["conversation_id"] = conversation["id"]
         return conversation
@@ -295,6 +296,7 @@ class Company:
                         stalled = True
                         break
                     event = json.loads(line)
+                    self.stage[order["department"]] = {"thinking": "thinking", "delta": "writing"}.get(event["type"], self.stage[order["department"]] or "reading")
                     if event["type"] == "approval_required":
                         self.orders.set(order["id"], "waiting_owner", progress="Waiting for your approval")
                     elif event["type"] == "approval_resolved":
@@ -304,6 +306,7 @@ class Company:
                     elif event["type"] == "error":
                         error = event.get("detail") or "The model failed"
         finally:
+            self.stage[order["department"]] = None
             await turn.aclose()  # as a Stop in chat: the partial reply is kept in the order's conversation
         hint = "It may be stuck on the graphics chip: quit Ollama from the tray, start it again, then Retry."
         if stalled:
@@ -317,15 +320,24 @@ class Company:
         return answer, model
 
     async def ask_json(
-        self, order: dict[str, Any], prompt: str, validate: Callable[[dict[str, Any]], dict[str, Any]], *, repairs: int = 1
+        self,
+        order: dict[str, Any],
+        prompt: str,
+        validate: Callable[[dict[str, Any]], dict[str, Any]],
+        *,
+        repairs: int = 1,
+        on_problem: Callable[[int, str], None] | None = None,
     ) -> tuple[dict[str, Any], str]:
-        """Strict JSON from the model: validated, up to ``repairs`` repair attempts with the error, then fail clearly."""
+        """Strict JSON from the model: validated, up to ``repairs`` repair attempts with the error, then fail
+        clearly. ``on_problem(attempt, why)`` hears about each refused answer (shown in the build log)."""
         answer, model = await self.ask(order, prompt)
         for attempt in range(repairs + 1):
             try:
                 return validate(extract_json(answer)), model
             except ValueError as exc:
                 problem = str(exc)
+            if on_problem is not None:
+                on_problem(attempt + 1, problem)
             if attempt == repairs:
                 break
             answer, model = await self.ask(
@@ -408,14 +420,42 @@ class Company:
             return self.prospects.get(row[0])
         return self.prospects.create({**(values or {}), "name": name}, origin=origin, source="web_studio")
 
-    def build(self, name: str) -> dict[str, Any]:
-        """Web Studio's one button: business name in, site (and then an outreach draft) out."""
-        return self.assign("web_studio", "build_site", business_names=[name])[0]
+    def build(self, name: str, details: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Web Studio's one button: business name in, site (and then an outreach draft) out. ``details``
+        is the owner's brief (trade, town, contacts, colours, voice, facts), kept on the business: unlike a
+        pasted list, what the owner types here replaces what was there."""
+        name = " ".join(name.split())
+        given = {k: str(v).strip() for k, v in (details or {}).items() if v is not None and str(v).strip()}
+        prospect = self.prospect_for_name(name, values=given)
+        changed = {k: v for k, v in given.items() if prospect.get(k) != v}
+        if changed:
+            self.prospects.update(prospect["id"], changed, origin="user")
+        return self.assign("web_studio", "build_site", prospect_ids=[prospect["id"]])[0]
+
+    def site_order(self, prospect_id: int) -> dict[str, Any] | None:
+        """The unfinished Web Studio order for this business, building or revising."""
+        return self.orders.open_for("web_studio", "build_site", prospect_id) or self.orders.open_for("web_studio", "revise_site", prospect_id)
+
+    def rework_site(self, site: dict[str, Any], request: str | None = None) -> dict[str, Any]:
+        """Rebuild a site from scratch, or (with a ``request``) change only what the owner asks for. The
+        current version stays online until the new one is finished (backend/agora/webstudio.py)."""
+        busy = self.site_order(site["prospect_id"])
+        if busy is not None:
+            raise OrderError(f"Web Studio is already working on this site (order {busy['id']}). Wait for it or cancel it first.")
+        if request is None:
+            return self.assign("web_studio", "build_site", prospect_ids=[site["prospect_id"]], input={"rebuild": True})[0]
+        if site["status"] != "ready":
+            raise OrderError("There is no finished version to change yet. Build the site first.")
+        return self.assign("web_studio", "revise_site", prospect_ids=[site["prospect_id"]], input={"reason": " ".join(request.split())})[0]
 
     def retry(self, order_id: int) -> dict[str, Any]:
         order = self._require(order_id)
         if order["status"] not in ("failed", "cancelled"):
             raise OrderError("Only a failed or cancelled order can be retried")
+        if order["department"] == "web_studio" and order["prospect_id"]:
+            later = [o for o in self.orders.list(department="web_studio", prospect_id=order["prospect_id"]) if o["id"] > order_id and o["status"] in ("done", *OPEN)]
+            if later:  # finishing the old one now would replace newer work with older
+                raise OrderError("Newer work on this website replaced this order. Request the change or rebuild instead.")
         order = self.orders.set(order_id, "queued", error=None, finished_at=None)
         self.wake(order["department"])
         return order
@@ -424,6 +464,8 @@ class Company:
         order = self._require(order_id)
         if order["status"] not in OPEN:
             raise OrderError("This order is already finished")
+        if order["status"] == "running" and "publish" in (order["result"].get("timings") or {}):
+            raise OrderError("The new version is being put in place right now, so it can no longer be cancelled")
         department = order["department"]
         self.orders.set(order_id, "cancelled", finished_at=_now(), progress="Cancelled by you")
         if self.current[department] == order_id and self._scopes[department] is not None:

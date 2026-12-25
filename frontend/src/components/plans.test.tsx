@@ -17,7 +17,7 @@ vi.mock("../api/client", async (original) => {
   return { ...actual, api: { ...actual.api, ...mocks } };
 });
 
-import { PlansDialog, needsAttention } from "./PlansDialog";
+import { PlansPage } from "./Plans";
 
 function plan(overrides: Partial<Plan>): Plan {
   return {
@@ -62,9 +62,9 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const open = () => render(<PlansDialog onClose={() => undefined} onOpenConversation={() => undefined} />);
+const open = () => render(<PlansPage onOpenConversation={() => undefined} />);
 
-describe("PlansDialog", () => {
+describe("PlansPage", () => {
   it("approves a proposed plan", async () => {
     mocks.plans.mockResolvedValue([plan({})]);
     open();
@@ -124,9 +124,5 @@ describe("PlansDialog", () => {
         { title: "Write the morning note", instruction: "Write the note" },
       ],
     });
-  });
-
-  it("counts the plans that need the user", () => {
-    expect(needsAttention([plan({}), plan({ status: "waiting" }), plan({ status: "running" }), plan({ status: "done" })])).toBe(2);
   });
 });

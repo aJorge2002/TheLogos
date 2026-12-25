@@ -4,7 +4,8 @@ import type { LibraryItem, LibraryListing, LibraryProfile } from "../api/types";
 import { formatBytes, relativeTime } from "../lib/format";
 import { ConfirmDialog } from "./Dialog";
 import { CopyButton } from "./Markdown";
-import { ArrowLeftIcon, LibraryIcon, TrashIcon, UploadIcon } from "./icons";
+import { ArrowLeftIcon, TrashIcon, UploadIcon } from "./icons";
+import { EmptyState, Loading } from "./ui";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -25,17 +26,17 @@ export function shapeOf(profile: LibraryProfile): string {
   if (profile.columns && profile.rows !== undefined) {
     const rows = `${profile.rows.toLocaleString()} row${profile.rows === 1 ? "" : "s"}`;
     const columns = `${profile.column_count ?? profile.columns.length} column${profile.columns.length === 1 ? "" : "s"}`;
-    const sheets = profile.sheets && profile.sheets.length > 1 ? ` · ${profile.sheets.length} sheets` : "";
+    const sheets = profile.sheets && profile.sheets.length > 1 ? `, ${profile.sheets.length} sheets` : "";
     return `${rows} × ${columns}${sheets}`;
   }
   if (profile.pages !== undefined) return `${profile.pages} page${profile.pages === 1 ? "" : "s"}`;
   if (profile.words !== undefined) return `${profile.words.toLocaleString()} words`;
-  if (profile.structure === "object") return `JSON object · ${profile.keys?.length ?? 0} keys`;
-  if (profile.structure === "list") return `JSON list · ${profile.items?.toLocaleString() ?? 0} items`;
+  if (profile.structure === "object") return `JSON object, ${profile.keys?.length ?? 0} keys`;
+  if (profile.structure === "list") return `JSON list, ${profile.items?.toLocaleString() ?? 0} items`;
   return profile.format;
 }
 
-/** Settings → Library of Alexandria: everything uploaded to The Logos. */
+/** The Library of Alexandria: every file given to The Logos, and what it made. */
 export function LibraryPanel() {
   const [listing, setListing] = useState<LibraryListing | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -135,21 +136,7 @@ export function LibraryPanel() {
   }
 
   return (
-    <div className="space-y-5 px-5 py-5">
-      <header className="flex items-start gap-3">
-        <span className="mt-0.5 text-bronze">
-          <LibraryIcon size={28} />
-        </span>
-        <div>
-          <h3 className="font-serif text-xl tracking-wide text-ivory">The Library of Alexandria</h3>
-          <p className="text-xs text-muted">
-            {listing
-              ? `${counts.all} ${counts.all === 1 ? "scroll" : "scrolls"} · ${formatBytes(listing.total_bytes)} · everything you have entrusted to The Logos`
-              : "Everything you have entrusted to The Logos"}
-          </p>
-        </div>
-      </header>
-
+    <div className="space-y-4">
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -158,12 +145,12 @@ export function LibraryPanel() {
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
         className={`flex flex-col items-center justify-center rounded-lg border border-dashed px-4 py-6 text-center transition-colors ${
-          dragging ? "border-bronze bg-bronze/10" : "border-line bg-obsidian/40"
+          dragging ? "border-parchment bg-charcoal" : "border-line-strong"
         }`}
         data-testid="library-dropzone"
       >
-        <UploadIcon size={22} className="text-bronze" />
-        <p className="mt-2 text-sm text-parchment">Drop files here, or</p>
+        <UploadIcon size={20} className="text-muted" />
+        <p className="mt-2 text-[13px] text-parchment">Drop files here, or</p>
         <button type="button" className="btn-ghost mt-2" onClick={() => input.current?.click()}>
           Choose files
         </button>
@@ -180,8 +167,7 @@ export function LibraryPanel() {
           }}
         />
         <p className="mt-2 text-xs text-muted">
-          Images: PNG, JPG, WebP · Data sets: CSV, TSV, Excel (.xlsx), JSON · Documents: PDF, Markdown, text · Fonts:
-          TTF, OTF · up to{" "}
+          PNG, JPG, WebP, CSV, TSV, XLSX, JSON, PDF, Markdown, text, TTF or OTF, up to{" "}
           {formatBytes(listing?.max_bytes ?? 50 * 1024 * 1024)} each
         </p>
       </div>
@@ -208,7 +194,7 @@ export function LibraryPanel() {
               </div>
               {upload.state === "uploading" && (
                 <div className="mt-1 h-0.5 overflow-hidden rounded bg-line">
-                  <div className="h-full bg-bronze transition-all" style={{ width: `${upload.progress * 100}%` }} />
+                  <div className="h-full bg-parchment transition-all" style={{ width: `${upload.progress * 100}%` }} />
                 </div>
               )}
               {upload.message && <p className={`mt-0.5 ${upload.state === "failed" ? "text-terracotta" : "text-muted"}`}>{upload.message}</p>}
@@ -220,7 +206,7 @@ export function LibraryPanel() {
       <div className="flex flex-wrap items-center gap-2">
         <input
           className="field max-w-60 py-1.5"
-          placeholder="Search the library…"
+          placeholder="Search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           aria-label="Search the library"
@@ -233,7 +219,7 @@ export function LibraryPanel() {
               aria-pressed={filter === f}
               onClick={() => setFilter(f)}
               className={`rounded-md border px-2.5 py-1 text-xs ${
-                filter === f ? "border-bronze text-ivory" : "border-line text-muted hover:text-parchment"
+                filter === f ? "border-parchment text-ivory" : "border-line text-muted hover:text-parchment"
               }`}
             >
               {{ all: "All", image: "Images", dataset: "Data sets", document: "Documents" }[f]} ({counts[f]})
@@ -245,13 +231,11 @@ export function LibraryPanel() {
       {error && <p role="alert" className="text-sm text-terracotta">{error}</p>}
 
       {listing === null ? (
-        <p className="text-sm text-muted">Opening the stacks…</p>
+        <Loading />
       ) : listing.items.length === 0 ? (
-        <p className="rounded-md border border-dashed border-line px-3 py-8 text-center font-serif text-parchment/80 italic">
-          The shelves are empty. Add the first scroll above.
-        </p>
+        <EmptyState title="Your library is empty">Add documents, data or images above, then ask about them in a chat.</EmptyState>
       ) : items.length === 0 ? (
-        <p className="text-sm text-muted">Nothing matches.</p>
+        <p className="text-[13px] text-muted">No file matches.</p>
       ) : (
         <ul className="divide-y divide-line/60 rounded-md border border-line" aria-label="Library items">
           {items.map((item) => (
@@ -265,17 +249,17 @@ export function LibraryPanel() {
                     className="h-12 w-12 shrink-0 rounded border border-line object-cover"
                   />
                 ) : (
-                  <span className="w-12 shrink-0 rounded border border-line py-0.5 text-center font-mono text-[0.65rem] text-bronze uppercase">
+                  <span className="w-12 shrink-0 rounded border border-line py-0.5 text-center font-mono text-[11px] text-parchment">
                     {item.format === "markdown" ? "md" : item.format === "text" ? "txt" : item.format}
                   </span>
                 )}
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2">
                     <span className="truncate text-sm text-ivory">{item.name}</span>
-                    {item.origin === "generated" && <span className="shrink-0 text-[0.65rem] text-bronze">Created by The Logos</span>}
+                    {item.origin === "generated" && <span className="shrink-0 text-[11px] text-muted">Made by The Logos</span>}
                   </span>
                   <span className="block text-xs text-muted">
-                    {shapeOf(item.profile)} · {formatBytes(item.size_bytes)} · {relativeTime(item.created_at)}
+                    {shapeOf(item.profile)}, {formatBytes(item.size_bytes)}, {relativeTime(item.created_at)}
                   </span>
                 </span>
               </button>
@@ -293,7 +277,7 @@ export function LibraryPanel() {
       )}
 
       <p className="text-xs text-muted">
-        Ask about anything here in a conversation — for example “What is in my library?” or “Analyse sales.csv from my
+        Ask about anything here in a conversation, for example “What is in my library?” or “Analyse sales.csv from my
         library”. The Logos can read these files but never changes or deletes them.
       </p>
 
@@ -310,7 +294,7 @@ function DeleteConfirm(props: { item: LibraryItem; busy: boolean; onConfirm: () 
       title="Remove from the library"
       message={
         <>
-          “{props.item.name}” will be permanently deleted from the Library of Alexandria. This cannot be undone. The
+          “{props.item.name}” will be permanently deleted from the library. This cannot be undone. The
           original file you uploaded from is not affected.
         </>
       }
@@ -342,7 +326,7 @@ function ItemDetail({ item, onBack, onDelete }: { item: LibraryItem; onBack: () 
   const text = typeof profile.preview === "string" ? profile.preview : null;
 
   return (
-    <div className="space-y-5 px-5 py-5">
+    <div className="space-y-5">
       <div className="flex items-center gap-2">
         <button type="button" className="btn-ghost" onClick={onBack}>
           <ArrowLeftIcon size={14} /> Library
@@ -353,10 +337,10 @@ function ItemDetail({ item, onBack, onDelete }: { item: LibraryItem; onBack: () 
       </div>
 
       <div>
-        <h3 className="font-serif text-xl break-all text-ivory">{item.name}</h3>
+        <h3 className="text-lg font-semibold break-all text-ivory">{item.name}</h3>
         <p className="text-xs text-muted">
-          {{ dataset: "Data set", document: "Document", image: "Image", font: "Font" }[item.kind]} · {shapeOf(profile)}
-          {item.origin === "generated" ? " · Created by The Logos" : ""}
+          {{ dataset: "Data set", document: "Document", image: "Image", font: "Font" }[item.kind]}, {shapeOf(profile)}
+          {item.origin === "generated" ? ", Created by The Logos" : ""}
         </p>
       </div>
 
@@ -383,12 +367,12 @@ function ItemDetail({ item, onBack, onDelete }: { item: LibraryItem; onBack: () 
       )}
 
       <div className="rounded-md border border-line bg-obsidian/60 px-4 py-2">
-        <Fact label="Format">{item.format.toUpperCase()}{profile.encoding ? ` · ${profile.encoding}` : ""}</Fact>
+        <Fact label="Format">{item.format.toUpperCase()}{profile.encoding ? `, ${profile.encoding}` : ""}</Fact>
         <Fact label="Size">{formatBytes(item.size_bytes)}</Fact>
         <Fact label="Added">{new Date(item.created_at).toLocaleString()}</Fact>
         {profile.title && <Fact label="Title">{profile.title}</Fact>}
         <Fact label="File">
-          <a className="text-bronze-bright underline underline-offset-2" href={api.libraryFileUrl(item.id, true)}>
+          <a className="link" href={api.libraryFileUrl(item.id, true)}>
             Download
           </a>
         </Fact>
@@ -399,7 +383,7 @@ function ItemDetail({ item, onBack, onDelete }: { item: LibraryItem; onBack: () 
 
       {profile.sheets && profile.sheets.length > 0 && (
         <section className="space-y-1">
-          <h4 className="smallcaps text-sm text-bronze">Sheets</h4>
+          <h4 className="section-title">Sheets</h4>
           <ul className="text-sm text-parchment">
             {profile.sheets.map((sheet) => (
               <li key={sheet.name}>
@@ -412,7 +396,7 @@ function ItemDetail({ item, onBack, onDelete }: { item: LibraryItem; onBack: () 
 
       {profile.columns && (
         <section className="space-y-1">
-          <h4 className="smallcaps text-sm text-bronze">Columns</h4>
+          <h4 className="section-title">Columns</h4>
           <div className="overflow-x-auto rounded-md border border-line">
             <table className="w-full text-left text-xs">
               <thead className="bg-charcoal text-muted">
@@ -431,7 +415,7 @@ function ItemDetail({ item, onBack, onDelete }: { item: LibraryItem; onBack: () 
                     <td className="px-2 py-1 text-parchment">{column.missing}</td>
                     <td className="px-2 py-1 text-muted">
                       {column.min !== undefined
-                        ? `${format(column.min)} – ${format(column.max)} · mean ${format(column.mean)}`
+                        ? `${format(column.min)} – ${format(column.max)}, mean ${format(column.mean)}`
                         : column.examples.join(", ")}
                     </td>
                   </tr>
@@ -444,7 +428,7 @@ function ItemDetail({ item, onBack, onDelete }: { item: LibraryItem; onBack: () 
 
       {rows && profile.columns && rows.length > 0 && (
         <section className="space-y-1">
-          <h4 className="smallcaps text-sm text-bronze">First rows</h4>
+          <h4 className="section-title">First rows</h4>
           <div className="overflow-x-auto rounded-md border border-line">
             <table className="w-full text-left font-mono text-xs whitespace-nowrap">
               <thead className="bg-charcoal text-muted">
@@ -474,7 +458,7 @@ function ItemDetail({ item, onBack, onDelete }: { item: LibraryItem; onBack: () 
 
       {profile.headings && profile.headings.length > 0 && (
         <section className="space-y-1">
-          <h4 className="smallcaps text-sm text-bronze">Headings</h4>
+          <h4 className="section-title">Headings</h4>
           <ul className="list-disc pl-5 text-sm text-parchment">
             {profile.headings.slice(0, 20).map((heading, i) => (
               <li key={i}>{heading}</li>
@@ -485,15 +469,15 @@ function ItemDetail({ item, onBack, onDelete }: { item: LibraryItem; onBack: () 
 
       {profile.keys && profile.keys.length > 0 && (
         <section className="space-y-1">
-          <h4 className="smallcaps text-sm text-bronze">Keys</h4>
+          <h4 className="section-title">Keys</h4>
           <p className="font-mono text-xs text-parchment">{profile.keys.join(", ")}</p>
         </section>
       )}
 
       {text && (
         <section className="space-y-1">
-          <h4 className="smallcaps text-sm text-bronze">{item.kind === "document" ? "Opening" : "Preview"}</h4>
-          <pre className="max-h-72 overflow-auto rounded-md border border-line bg-[#0b0b0b] p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-parchment">
+          <h4 className="section-title">{item.kind === "document" ? "Opening" : "Preview"}</h4>
+          <pre className="max-h-72 overflow-auto rounded-md border border-line bg-obsidian p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-parchment">
             {text || "(no text could be extracted)"}
           </pre>
         </section>

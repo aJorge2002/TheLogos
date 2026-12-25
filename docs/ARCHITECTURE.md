@@ -1,18 +1,40 @@
 # Architecture
 
-The Logos is a single local process: a FastAPI server that exposes a JSON/NDJSON API and
-serves the built React interface. It talks to Ollama on the same machine and stores everything
-in one SQLite file.
+The Logos is one local process: a FastAPI server that exposes a JSON/NDJSON API and serves the built
+React interface. It talks to Ollama on the same machine, runs image models in its own process, and
+keeps everything in one SQLite file and a few folders.
 
+```mermaid
+flowchart TB
+    UI["React interface<br/>Chat, Web Studio, Business, Plans, Library"]
+    subgraph P["One process, 127.0.0.1:8000"]
+        API["api/<br/>HTTP and NDJSON streams"]
+        AGENT["praxis/<br/>agent loop, policy, approvals, audit"]
+        AGORA["agora/<br/>departments, work orders, Web Studio"]
+        NOUS["nous/<br/>providers, context fitting, reply metrics"]
+        MNEMO["mnemosyne/<br/>conversations, library, hybrid search"]
+        POIESIS["poiesis/<br/>image engine (OpenVINO)"]
+    end
+    OLLAMA["Ollama<br/>chat and embedding models"]
+    GPU[("Shared GPU memory")]
+    DISK[("SQLite and files")]
+    UI -->|"HTTP"| API
+    API --> AGENT
+    API --> AGORA
+    AGORA -->|"each step is an agent turn"| AGENT
+    AGORA -->|"photos"| POIESIS
+    AGENT --> NOUS
+    AGENT -->|"tools"| MNEMO
+    AGENT -->|"tools"| POIESIS
+    NOUS -->|"HTTP"| OLLAMA
+    MNEMO --> DISK
+    OLLAMA --> GPU
+    POIESIS --> GPU
 ```
-Browser (React UI)  ──HTTP──▶  FastAPI (127.0.0.1:8000)
-                                 ├── api/        routers: system, conversations, chat
-                                 ├── nous/       providers ──HTTP──▶ Ollama (127.0.0.1:11434)
-                                 │                          └─▶ OpenAI-compatible (opt-in)
-                                 ├── praxis/     tools → policy → approval → run → audit
-                                 ├── poiesis/    image engine (OpenVINO GenAI, GPU) · marketing kit
-                                 └── mnemosyne/  SQLite: data/logos.db (+ audit log)
-```
+
+Two things share one integrated GPU: the chat model (through Ollama) and the image model (in this
+process). Web Studio therefore unloads the chat model before it makes photos, only one image model is
+ever loaded, and there is one generation at a time in the chat.
 
 ## Backend (`backend/`)
 
@@ -28,11 +50,13 @@ Browser (React UI)  ──HTTP──▶  FastAPI (127.0.0.1:8000)
 | `mnemosyne/library.py` | The Library of Alexandria: streamed uploads, de-duplication, profiling |
 | `api/library.py` | `/api/library` upload, list, detail, delete |
 | `nous/base.py` | Provider protocol, data types, provider error hierarchy |
-| `nous/ollama.py` | Ollama adapter (`/api/tags`, streaming `/api/chat`) |
+| `nous/ollama.py` | Ollama adapter (`/api/tags`, streaming `/api/chat`, `/api/ps` for models in memory, unloading) |
 | `nous/openai_compat.py` | OpenAI-compatible adapter (`/models`, streaming `/chat/completions`) |
-| `nous/context.py` | Builds the message list sent to the model |
+| `nous/context.py` · `compaction.py` | Fits every prompt to the context size; folds older messages into a stored summary |
+| `nous/metrics.py` | `ReplyClock`: what a reply cost, from the provider's counters and a monotonic clock |
+| `hardware.py` | Processor, graphics adapter and memory, read from the operating system |
 | `nous/registry.py` | Configured providers; first one is the default |
-| `api/system.py` | `/api/health`, `/api/status`, `/api/models`, `/api/settings` |
+| `api/system.py` | `/api/health`, `/api/status`, `/api/runtime`, `/api/models`, `/api/settings` |
 | `api/conversations.py` | Conversation CRUD |
 | `api/chat.py` | Streaming chat, persistence of replies, cancellation |
 | `api/praxis.py` | `/api/tools`, `/api/permissions`, `/api/approvals`, `/api/audit` |
@@ -49,6 +73,10 @@ Browser (React UI)  ──HTTP──▶  FastAPI (127.0.0.1:8000)
 | `praxis/policy.py` | `Permissions` (stored in settings), allow/ask/deny decisions |
 | `praxis/approvals.py` | `ApprovalBroker`: pending approvals, timeouts, withdrawal |
 | `praxis/agent.py` | The agent loop for a conversation turn |
+| `praxis/planner.py` | Plans: propose, approve, run step by step (resumable), schedules |
+| `agora/orders.py` · `company.py` | Work orders, one worker per department, handoffs, strict JSON with repairs |
+| `agora/webstudio.py` | The website pipeline: phases, copy rules, staging, revisions |
+| `agora/sitebuilder.py` · `sitecheck.py` | Content and theme to one HTML file; checks on the finished page |
 
 ### API
 
@@ -58,7 +86,8 @@ Browser (React UI)  ──HTTP──▶  FastAPI (127.0.0.1:8000)
 | `GET /api/status` | Backend, providers (reachability, model count), storage, settings |
 | `GET /api/models` | Models from all providers; `503` if no provider is reachable, `status: "partial"` if some are |
 | `GET /api/settings` · `PATCH /api/settings` | Preferences |
-| `GET /api/conversations` · `POST /api/conversations` | List (most recent first) / create |
+| `GET /api/runtime` | Models in memory (size, GPU share, context), free memory, departments at work, what waits for the user |
+| `GET /api/conversations` · `POST /api/conversations` | List chats (most recent first) / create |
 | `GET /api/conversations/{id}` | Conversation with messages |
 | `PATCH /api/conversations/{id}` | Rename |
 | `DELETE /api/conversations/{id}` | Delete (cascades to messages) |
@@ -68,6 +97,9 @@ Browser (React UI)  ──HTTP──▶  FastAPI (127.0.0.1:8000)
 | `GET /api/permissions` · `PATCH /api/permissions` | Tools on/off, allowed folders, per-tool modes |
 | `GET /api/approvals` · `POST /api/approvals/{id}` | Pending approvals / approve or deny one |
 | `GET /api/audit?limit&before_id` | Audit log, newest first |
+| `POST /api/company/build` | A website brief: a name, and optionally trade, town, contacts, colours, voice, facts |
+| `POST /api/company/sites/{id}/revise` · `…/rebuild` | Change what is asked / start again (`409` while one is under way) |
+| `GET /api/company/sites/{id}/files` | The files written and the earlier versions kept |
 
 Interactive documentation: <http://127.0.0.1:8000/docs>.
 
@@ -84,6 +116,36 @@ Interactive documentation: <http://127.0.0.1:8000/docs>.
    The generator closes the upstream stream in a shielded scope — which makes Ollama stop
    generating — and stores the partial reply as `cancelled`.
 7. On startup, any message still `streaming` (process killed mid-reply) becomes `interrupted`.
+
+### Reply metrics
+
+Each model step is timed by `ReplyClock`: time to first token and total time on a monotonic clock, and
+token counts, writing time and load time from Ollama's final chunk. They are stored with the message
+(`messages.stats`) and shown under the reply. A figure nobody reported is absent, never estimated.
+
+### Web Studio: the website pipeline
+
+```mermaid
+flowchart LR
+    U["Understand<br/>the trade"] --> B["Brief<br/>theme, accent"] --> C["Copy<br/>strict JSON"]
+    C --> V{"Rules<br/>pass?"}
+    V -->|"no: the reason, up to 3 repairs"| C
+    V -->|"yes"| F["Photos<br/>4, one at a time"] --> H["Page<br/>and checks"] --> S["Previews"] --> X["Swap in,<br/>keep the old"]
+```
+
+- **The model writes content, not code.** It answers in JSON; the page is rendered from a tested
+  template, so markup, contrast and accessibility do not depend on an 8B model's mood.
+- **Copy is refused, not trusted.** Rules reject invented facts (years, awards, prices, speed promises),
+  stock phrases, thin text and repeated services. The model gets the exact words and sentences back.
+- **Resumable.** Every finished phase is stored in the order; a restart continues at the next one.
+- **Never offline.** A version is built in `<site>/.staging` and swapped in at the end (`swap_in`); the old
+  one goes to `versions/<time>/`. The plan of the swap is stored first, so one cut off by a power failure is
+  finished on the next start (tested at every move). If a file is locked, everything is moved back. An older
+  order cannot be retried over newer work.
+- **Revisions are narrow.** The model receives the current copy and one request. Photos are reused unless
+  the request is about photos, and an answer identical to the current page is refused.
+- **The page is checked** (`sitecheck.py`): headings, images and descriptions, links, landmarks, button
+  contrast, no scripts or outside requests, title and description length, weight, contact links.
 
 ### Praxis — controlled tool execution (V2 stage 2)
 
@@ -144,13 +206,14 @@ Additional stream events in conversations: `approval_required`, `approval_resolv
   Validated: names `^[A-Za-z0-9_-]{1,64}$`, object schemas, unique names, at most 64 tools.
 - Conversations run tools only through Praxis (above); `/api/chat` only reports them.
 
-### Data model (`data/logos.db`, schema v4 via `PRAGMA user_version`)
+### Data model (`data/logos.db`, schema v11 via `PRAGMA user_version`)
 
-- `conversations(id, title, provider, model, activity, created_at, updated_at)` —
+- `conversations(id, title, provider, model, origin, activity, created_at, updated_at)` — `origin` is
+  `chat`, or `department` for a work order's transcript (not listed as a chat);
   `activity` is a monotonic counter used for recency ordering (timestamps can tie on Windows).
 - `messages(id, conversation_id → conversations ON DELETE CASCADE, role (system/user/
   assistant/tool), content, thinking, status, provider, model, error, tool_calls (JSON),
-  tool_call_id, tool_name, created_at)`
+  tool_call_id, tool_name, attachments, citations, stats (JSON), created_at)`
 - `audit_log(...)` — append-only (see Praxis); no foreign key, so it outlives conversations.
 - Migrations run in order in a transaction; before migrating an existing database it is
   copied to `logos.v<N>-backup.db`. Fresh databases are created at v1 and migrated forward.
@@ -158,6 +221,8 @@ Additional stream events in conversations: `approval_required`, `approval_resolv
 - `library_items(id, name, stored_name, kind (dataset/document/image/font), format, size_bytes,
   sha256 UNIQUE, profile JSON, origin (upload/generated), meta JSON, created_at)` — files in
   `data/library`; `messages.attachments` references them.
+- `knowledge_sources`, `knowledge_chunks` (with embeddings) and an FTS5 index; `memories`;
+  `context_summaries`; `plans` and `plan_steps`; `prospects`, `work_orders`, `sites`, `outreach_drafts`.
 - Image models live in `data/models/<name>` with a compiled cache in `data/models/.cache`.
 
 WAL journaling, foreign keys on, a short-lived connection per operation.
@@ -181,17 +246,14 @@ React 19 + TypeScript + Vite + Tailwind CSS 4. Runtime dependencies: `react`, `r
 
 | Path | Responsibility |
 |---|---|
-| `src/api/` | Typed client, NDJSON stream reader, API types |
-| `src/hooks/useChat.ts` | Conversations, messages, send/stop lifecycle (per-frame token batching) |
-| `src/hooks/useSystem.ts` | Status polling (30 s), models, settings |
-| `src/components/` | Sidebar, ChatView, MessageItem, Markdown/CodeBlock, Composer, ModelSelector, SettingsDialog, Dialog, Splash (opening sequence) |
-| `src/index.css` | Design tokens and Markdown styles |
+| `src/lib/route.ts` | Where the user is, kept in the address (`#/studio/7`): reload, Back and links work |
+| `src/hooks/useChat.ts` | Conversations, messages, send/stop lifecycle (tokens applied once per frame) |
+| `src/hooks/useRuntime.ts` | What the computer is doing now; polled only while the window is visible |
+| `src/components/ui.tsx` | Shared parts: page header, tabs, status, notice, loading and empty states |
+| `src/components/studio/` | Web Studio: brief, build log, live preview, change requests, files |
+| `src/lib/highlight.ts` | Code highlighting that only splits text into spans, so code is never altered |
 
-Design tokens: obsidian `#111111`, charcoal `#242424`, aged ivory `#E8E2D5`, muted bronze
-`#B49B6A`; serif headings (Palatino Linotype), sans body (Segoe UI), mono (Cascadia).
-
-## Module map (future)
-
-V1 implements **Mnemosyne** (memory) and **Nous** (intelligence) as backend packages. Future
-modules — Praxis, Techne, Sophia, Agora, Arete, Genesis — are expected to be added as further
-packages under `backend/` with their own routers, reusing the provider registry and the store.
+**Design system** (tokens in `src/index.css`). Graphite neutrals carry the interface; each colour means
+one state everywhere: bronze *working*, amber *waiting for you*, green *finished*, red *failed*. The
+system sans is used throughout and the serif only for the wordmark. Chat loads first; the other
+workspaces are separate chunks.

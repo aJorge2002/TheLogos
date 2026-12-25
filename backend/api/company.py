@@ -1,12 +1,14 @@
 """Agora's departments over HTTP: the Floor, work orders, Web Studio's sites, Outreach's drafts.
 
     GET    /api/company                         the floor: departments, open and recent orders
-    POST   /api/company/build                   {name} → Web Studio builds a site (then hands off)
+    POST   /api/company/build                   {name, + optional brief} → Web Studio builds a site (then hands off)
     POST   /api/company/orders                  {department, kind, prospect_ids?, business_names?}
     GET    /api/company/orders?department=&prospect_id=
     POST   /api/company/orders/{id}/retry | cancel | resolve
     GET    /api/company/sites
-    POST   /api/company/sites/{id}/rebuild
+    POST   /api/company/sites/{id}/rebuild      from scratch; the current version stays until it is done
+    POST   /api/company/sites/{id}/revise       {request} → change only what is asked
+    GET    /api/company/sites/{id}/files        the files written, and earlier versions
     POST   /api/company/sites/{id}/open-folder  opens the folder in Explorer (on this computer)
     GET    /api/company/sites/{id}/site/{path}  the site itself (index.html, images, previews)
     GET    /api/company/drafts?status=
@@ -27,10 +29,10 @@ from fastapi.responses import FileResponse
 
 from backend.agora import outreach
 from backend.agora.orders import DEPARTMENT_LABELS, KINDS, OrderError, save_profile
-from backend.schemas import AgencyProfileIn, AssignIn, BuildIn, DraftPatch
+from backend.schemas import AgencyProfileIn, AssignIn, BuildIn, DraftPatch, ReviseIn
 
 router = APIRouter(prefix="/api/company", tags=["company"])
-SERVED = {".html": "text/html; charset=utf-8", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".json": "application/json"}
+SERVED = {".html": "text/html; charset=utf-8", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".json": "application/json", ".txt": "text/plain; charset=utf-8"}
 
 
 def _company(request: Request) -> Any:
@@ -54,7 +56,7 @@ async def build(body: BuildIn, request: Request) -> dict[str, Any]:
     name = " ".join(body.name.split())
     if not name:
         raise HTTPException(status_code=422, detail="Give the business name")
-    return _company(request).build(name)
+    return _company(request).build(name, body.model_dump(exclude={"name"}, exclude_none=True))
 
 
 @router.post("/orders", status_code=201)
@@ -110,17 +112,45 @@ async def sites(request: Request) -> list[dict[str, Any]]:
     company = _company(request)
     listed = company.sites.list()
     for site in listed:
-        open_order = company.orders.open_for("web_studio", "build_site", site["prospect_id"]) or company.orders.open_for(
-            "web_studio", "revise_site", site["prospect_id"]
-        )
-        site["building"] = open_order
+        site["building"] = company.site_order(site["prospect_id"])
     return listed
+
+
+def _rework(request: Request, site_id: int, change: str | None) -> dict[str, Any]:
+    try:
+        return _company(request).rework_site(_site(request, site_id), change)
+    except OrderError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
 @router.post("/sites/{site_id}/rebuild", status_code=201)
 async def rebuild(site_id: int, request: Request) -> dict[str, Any]:
-    site = _site(request, site_id)
-    return _company(request).assign("web_studio", "build_site", prospect_ids=[site["prospect_id"]], input={"rebuild": True})[0]
+    return _rework(request, site_id, None)
+
+
+@router.post("/sites/{site_id}/revise", status_code=201)
+async def revise(site_id: int, body: ReviseIn, request: Request) -> dict[str, Any]:
+    if not body.request.strip():
+        raise HTTPException(status_code=422, detail="Say what to change")
+    return _rework(request, site_id, body.request)
+
+
+@router.get("/sites/{site_id}/files")
+async def site_files(site_id: int, request: Request) -> dict[str, Any]:
+    """What Web Studio wrote: the current version's files, and the earlier versions it kept."""
+    folder = _site_folder(request, _site(request, site_id))
+    versions = folder / "versions"
+    return {
+        "folder": str(folder),
+        "files": [
+            {"path": path.relative_to(folder).as_posix(), "size_bytes": path.stat().st_size, "viewable": path.suffix.lower() in SERVED}
+            for path in sorted([*folder.glob("*.*"), *folder.glob("images/*")])
+            if path.is_file()
+        ],
+        "versions": [
+            {"name": v.name, "has_page": (v / "index.html").is_file()} for v in sorted(versions.iterdir(), reverse=True) if v.is_dir()
+        ] if versions.is_dir() else [],
+    }
 
 
 @router.post("/sites/{site_id}/open-folder", status_code=204)

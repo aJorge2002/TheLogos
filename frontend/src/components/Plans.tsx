@@ -2,35 +2,31 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Approval, ModelInfo, Plan, PlanStatus, PlanStep } from "../api/types";
 import { relativeTime } from "../lib/format";
-import { Dialog } from "./Dialog";
 import { Markdown } from "./Markdown";
+import { EmptyState, Loading, Notice, Status, type Tone } from "./ui";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const STATUS: Record<PlanStatus, { label: string; className: string }> = {
-  proposed: { label: "Waiting for your review", className: "border-bronze text-bronze-bright" },
-  approved: { label: "Approved", className: "border-line text-parchment" },
-  running: { label: "Running", className: "border-olive text-olive" },
-  waiting: { label: "Needs your approval", className: "border-amber text-amber" },
-  paused: { label: "Paused", className: "border-line text-muted" },
-  done: { label: "Done", className: "border-olive text-olive" },
-  failed: { label: "Failed", className: "border-terracotta text-terracotta" },
-  cancelled: { label: "Cancelled", className: "border-line text-muted" },
-  rejected: { label: "Rejected", className: "border-line text-muted" },
+const STATUS: Record<PlanStatus, { label: string; tone: Tone }> = {
+  proposed: { label: "Waiting for your review", tone: "attention" },
+  approved: { label: "Approved", tone: "ok" },
+  running: { label: "Running", tone: "working" },
+  waiting: { label: "Needs your approval", tone: "attention" },
+  paused: { label: "Paused", tone: "idle" },
+  done: { label: "Done", tone: "ok" },
+  failed: { label: "Failed", tone: "error" },
+  cancelled: { label: "Cancelled", tone: "idle" },
+  rejected: { label: "Rejected", tone: "idle" },
 };
 
 const STEP_MARK: Record<PlanStep["status"], string> = { pending: "○", running: "◐", done: "✓", failed: "✗", skipped: "–" };
 
-/** How many plans need the user (a review or an approval): shown on the sidebar button. */
-export const needsAttention = (plans: Plan[]) => plans.filter((p) => p.status === "proposed" || p.status === "waiting").length;
-
 interface Props {
-  onClose: () => void;
   onOpenConversation: (id: number) => void;
 }
 
 /** Plans: review and approve what the model proposed, follow runs, answer their approvals. */
-export function PlansDialog({ onClose, onOpenConversation }: Props) {
+export function PlansPage({ onOpenConversation }: Props) {
   const [plans, setPlans] = useState<Plan[] | null>(null);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -62,22 +58,15 @@ export function PlansDialog({ onClose, onOpenConversation }: Props) {
   }
 
   return (
-    <Dialog title="Plans" onClose={onClose} wide>
-      <div className="max-h-[75vh] space-y-4 overflow-y-auto px-5 py-4">
-        <p className="text-xs text-muted">
-          Multi-step work The Logos proposed in a chat. Nothing runs until you approve it; each step uses the same tools and asks for the same
-          approvals as a chat. Scheduled plans run while The Logos is open.
-        </p>
-        {error && (
-          <p role="alert" className="text-sm text-terracotta">
-            {error}
-          </p>
-        )}
-        {plans === null && <p className="text-sm text-muted">Loading…</p>}
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto max-w-3xl space-y-3 px-4 py-5 sm:px-6">
+        {error && <Notice tone="error">{error}</Notice>}
+        {plans === null && !error && <Loading />}
         {plans?.length === 0 && (
-          <p className="text-sm text-parchment">
-            No plans yet. Ask in a chat, for example: <em>“Every weekday at 8:00, check my notes for open tasks and write me a briefing.”</em>
-          </p>
+          <EmptyState title="No plans yet">
+            Ask for one in a chat, for example “Every weekday at 8:00, check my notes for open tasks and write me a briefing.” Nothing runs until
+            you approve it here, and each step follows the same tool permissions as a chat.
+          </EmptyState>
         )}
         {plans?.map((plan) => (
           <PlanCard
@@ -85,14 +74,11 @@ export function PlansDialog({ onClose, onOpenConversation }: Props) {
             plan={plan}
             approvals={approvals.filter((a) => a.conversation_id !== null && a.conversation_id === plan.conversation_id)}
             onAction={run}
-            onOpenConversation={(id) => {
-              onOpenConversation(id);
-              onClose();
-            }}
+            onOpenConversation={onOpenConversation}
           />
         ))}
       </div>
-    </Dialog>
+    </div>
   );
 }
 
@@ -115,19 +101,19 @@ function PlanCard({
   if (editing) return <PlanEditor plan={plan} onDone={() => setEditing(false)} onAction={onAction} />;
 
   return (
-    <article className="rounded-md border border-line bg-ash px-4 py-3" aria-label={`Plan: ${plan.title}`}>
+    <article className="panel px-4 py-3" aria-label={`Plan: ${plan.title}`}>
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="font-serif text-base text-ivory">{plan.title}</h3>
+          <h3 className="text-sm font-semibold text-ivory">{plan.title}</h3>
           <p className="text-sm text-parchment">{plan.goal}</p>
         </div>
-        <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs ${status.className}`}>{status.label}</span>
+        <Status tone={status.tone}>{status.label}</Status>
       </header>
       <p className="mt-1 text-xs text-muted">
         {plan.schedule_text}
-        {plan.status === "approved" && plan.next_run_at && ` · next run ${relativeTime(plan.next_run_at)}`}
-        {` · ${plan.model ?? "the chat's model"}`}
-        {plan.runs > 0 && ` · ran ${plan.runs} time${plan.runs === 1 ? "" : "s"}`}
+        {plan.status === "approved" && plan.next_run_at && `, next run ${relativeTime(plan.next_run_at)}`}
+        {`, ${plan.model ?? "the chat's model"}`}
+        {plan.runs > 0 && `, ran ${plan.runs} time${plan.runs === 1 ? "" : "s"}`}
         {plan.last_run_at && `, last ${relativeTime(plan.last_run_at)}`}
       </p>
 
@@ -160,10 +146,10 @@ function PlanCard({
           <pre className="mt-1 max-h-32 overflow-auto font-mono text-xs whitespace-pre-wrap text-parchment">{JSON.stringify(approval.arguments, null, 2)}</pre>
           <p className="mt-1 text-xs text-amber">{approval.reason}</p>
           <div className="mt-2 flex justify-end gap-2">
-            <button type="button" className="btn-ghost py-1" onClick={() => void onAction(() => api.decideApproval(approval.id, false))}>
+            <button type="button" className="btn-ghost" onClick={() => void onAction(() => api.decideApproval(approval.id, false))}>
               Deny
             </button>
-            <button type="button" className="btn-primary py-1" onClick={() => void onAction(() => api.decideApproval(approval.id, true))}>
+            <button type="button" className="btn-primary" onClick={() => void onAction(() => api.decideApproval(approval.id, true))}>
               Allow once
             </button>
           </div>
@@ -180,51 +166,51 @@ function PlanCard({
         )}
         {plan.status === "proposed" && (
           <>
-            <button type="button" className="btn-ghost py-1" onClick={act("reject")}>
+            <button type="button" className="btn-ghost" onClick={act("reject")}>
               Reject
             </button>
-            <button type="button" className="btn-ghost py-1" onClick={() => setEditing(true)}>
+            <button type="button" className="btn-ghost" onClick={() => setEditing(true)}>
               Edit
             </button>
-            <button type="button" className="btn-primary py-1" onClick={act("approve")}>
+            <button type="button" className="btn-primary" onClick={act("approve")}>
               {plan.schedule ? "Approve schedule" : "Approve and run"}
             </button>
           </>
         )}
         {plan.status === "approved" && (
-          <button type="button" className="btn-ghost py-1" onClick={act("run")}>
+          <button type="button" className="btn-ghost" onClick={act("run")}>
             Run now
           </button>
         )}
         {(plan.status === "approved" || plan.status === "running" || plan.status === "waiting") && (
           <>
-            <button type="button" className="btn-ghost py-1" onClick={act("pause")} title="Stop after the current step">
+            <button type="button" className="btn-ghost" onClick={act("pause")} title="Stop after the current step">
               Pause
             </button>
-            <button type="button" className="btn-ghost py-1" onClick={act("cancel")}>
+            <button type="button" className="btn-ghost" onClick={act("cancel")}>
               Cancel
             </button>
           </>
         )}
         {plan.status === "paused" && (
           <>
-            <button type="button" className="btn-ghost py-1" onClick={() => setEditing(true)}>
+            <button type="button" className="btn-ghost" onClick={() => setEditing(true)}>
               Edit
             </button>
-            <button type="button" className="btn-ghost py-1" onClick={act("cancel")}>
+            <button type="button" className="btn-ghost" onClick={act("cancel")}>
               Cancel
             </button>
-            <button type="button" className="btn-primary py-1" onClick={act("resume")}>
+            <button type="button" className="btn-primary" onClick={act("resume")}>
               Resume
             </button>
           </>
         )}
         {(plan.status === "done" || plan.status === "failed" || plan.status === "cancelled") && (
           <>
-            <button type="button" className="btn-ghost py-1" onClick={() => setEditing(true)}>
+            <button type="button" className="btn-ghost" onClick={() => setEditing(true)}>
               Edit
             </button>
-            <button type="button" className="btn-ghost py-1" onClick={act("run")}>
+            <button type="button" className="btn-ghost" onClick={act("run")}>
               Run again
             </button>
           </>
@@ -233,15 +219,15 @@ function PlanCard({
           (confirmDelete ? (
             <>
               <span className="text-xs text-terracotta">Delete this plan permanently?</span>
-              <button type="button" className="btn-ghost py-1" onClick={() => setConfirmDelete(false)}>
+              <button type="button" className="btn-ghost" onClick={() => setConfirmDelete(false)}>
                 Keep
               </button>
-              <button type="button" className="btn-danger py-1" onClick={() => void onAction(() => api.deletePlan(plan.id))}>
+              <button type="button" className="btn-danger" onClick={() => void onAction(() => api.deletePlan(plan.id))}>
                 Delete permanently
               </button>
             </>
           ) : (
-            <button type="button" className="btn-ghost py-1" onClick={() => setConfirmDelete(true)}>
+            <button type="button" className="btn-ghost" onClick={() => setConfirmDelete(true)}>
               Delete
             </button>
           ))}
@@ -269,7 +255,7 @@ function PlanEditor({ plan, onDone, onAction }: { plan: Plan; onDone: () => void
     setSteps((current) => current.map((s, i) => (i === index ? { ...s, ...changes } : s)));
 
   return (
-    <article className="space-y-3 rounded-md border border-bronze/60 bg-ash px-4 py-3" aria-label={`Editing plan: ${plan.title}`}>
+    <article className="space-y-3 rounded-md border border-line-strong bg-ash px-4 py-3" aria-label={`Editing plan: ${plan.title}`}>
       <div>
         <label className="label" htmlFor={`plan-title-${plan.id}`}>
           Title
@@ -289,7 +275,7 @@ function PlanEditor({ plan, onDone, onAction }: { plan: Plan; onDone: () => void
         <input
           id={`plan-schedule-${plan.id}`}
           className="field"
-          placeholder="Once — or 'daily 08:00', 'weekdays 07:30', 'weekly monday 09:00', 'every 4 hours'"
+          placeholder="Once, or 'daily 08:00', 'weekdays 07:30', 'weekly monday 09:00', 'every 4 hours'"
           value={schedule}
           onChange={(e) => setSchedule(e.target.value)}
         />
@@ -329,18 +315,18 @@ function PlanEditor({ plan, onDone, onAction }: { plan: Plan; onDone: () => void
           </div>
         ))}
         {steps.length < 12 && (
-          <button type="button" className="btn-ghost py-1 text-xs" onClick={() => setSteps((c) => [...c, { title: "", instruction: "" }])}>
+          <button type="button" className="btn-ghost" onClick={() => setSteps((c) => [...c, { title: "", instruction: "" }])}>
             Add a step
           </button>
         )}
       </fieldset>
       <div className="flex justify-end gap-2">
-        <button type="button" className="btn-ghost py-1" onClick={onDone}>
+        <button type="button" className="btn-ghost" onClick={onDone}>
           Discard changes
         </button>
         <button
           type="button"
-          className="btn-primary py-1"
+          className="btn-primary"
           disabled={!title.trim() || !goal.trim() || steps.some((s) => !s.title.trim() || !s.instruction.trim())}
           onClick={() =>
             void onAction(() =>

@@ -127,3 +127,43 @@ export const ImageIcon = (p: IconProps) => (
     <path d="M21 16l-5.5-5.5L6 20" />
   </Icon>
 );
+export const ChatIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4.5 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
+  </Icon>
+);
+/** Web Studio: a page in a browser. */
+export const StudioIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="1.5" />
+    <path d="M3.5 9h17M7.5 13h5M7.5 16h3" />
+  </Icon>
+);
+export const BusinessIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3.5" y="7.5" width="17" height="12" rx="1.5" />
+    <path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5M3.5 13h17" />
+  </Icon>
+);
+export const PlansIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M10 6.5h10M10 12h10M10 17.5h10M4 6.5l1 1 2-2.2M4 12l1 1 2-2.2M4 17.5l1 1 2-2.2" />
+  </Icon>
+);
+export const ChevronIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m7 10 5 5 5-5" />
+  </Icon>
+);
+export const DesktopIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3" y="5" width="18" height="12" rx="1.5" />
+    <path d="M9 20h6" />
+  </Icon>
+);
+export const PhoneIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="7.5" y="3.5" width="9" height="17" rx="2" />
+    <path d="M11 17.5h2" />
+  </Icon>
+);

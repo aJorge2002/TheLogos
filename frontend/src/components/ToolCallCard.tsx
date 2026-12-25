@@ -2,6 +2,7 @@ import type { Approval, Message, ToolCall } from "../api/types";
 import { AttachmentList } from "./Attachments";
 import { useFileUrl } from "./files";
 import { CodeBlock } from "./Markdown";
+import { Status, type Tone } from "./ui";
 
 const LABELS: Record<string, { title: string; ask: string }> = {
   current_time: { title: "Check the time", ask: "check the date and time" },
@@ -43,13 +44,13 @@ export function toolState(result: Message | undefined, approval: Approval | unde
   return /was not run/.test(result.content) ? "denied" : "failed";
 }
 
-const STATE_STYLE: Record<ToolState, { label: string; className: string }> = {
-  awaiting: { label: "Awaiting your approval", className: "text-bronze-bright" },
-  running: { label: "Running…", className: "text-muted" },
-  done: { label: "Done", className: "text-olive" },
-  failed: { label: "Failed", className: "text-terracotta" },
-  denied: { label: "Not run", className: "text-amber" },
-  "not-run": { label: "Stopped", className: "text-muted" },
+const STATE_STYLE: Record<ToolState, { label: string; tone: Tone }> = {
+  awaiting: { label: "Awaiting your approval", tone: "attention" },
+  running: { label: "Running…", tone: "working" },
+  done: { label: "Done", tone: "ok" },
+  failed: { label: "Failed", tone: "error" },
+  denied: { label: "Not run", tone: "idle" },
+  "not-run": { label: "Stopped", tone: "idle" },
 };
 
 function Argument({ name, value }: { name: string; value: unknown }) {
@@ -77,7 +78,7 @@ export function ToolCallCard({ call, result, approval, deciding, live, onDecide 
   const state = toolState(result, approval, live);
   const style =
     state === "running" && (call.name === "generate_image" || call.name === "compose_marketing")
-      ? { label: call.name === "generate_image" ? "Creating… (about 40 s; high quality ≈ 1.5 min)" : "Composing…", className: "text-bronze-bright" }
+      ? { label: call.name === "generate_image" ? "Creating the image…" : "Composing…", tone: "working" as const }
       : STATE_STYLE[state];
   const references = ["reference_image", "image", "logo"]
     .map((key) => call.arguments?.[key])
@@ -89,16 +90,17 @@ export function ToolCallCard({ call, result, approval, deciding, live, onDecide 
 
   return (
     <div
-      className={`my-2 rounded-md border px-3 py-2 ${
-        state === "awaiting" ? (safeguard ? "border-amber/70 bg-amber/5" : "border-bronze/70 bg-bronze/5") : "border-line bg-ash"
+      className={`my-2 rounded-lg border px-3 py-2 ${
+        state === "awaiting" ? "border-amber/50 bg-amber/5" : "border-line bg-ash"
       }`}
       data-testid="tool-call"
     >
-      <div className="flex items-center gap-2 text-sm">
-        <span className="smallcaps text-bronze">Tool</span>
-        <span className="text-ivory">{label.title}</span>
-        <span className="font-mono text-xs text-muted">{call.name}</span>
-        <span className={`ml-auto text-xs ${style.className}`}>{style.label}</span>
+      <div className="flex items-center gap-2 text-[13px]">
+        <span className="font-medium text-ivory">{label.title}</span>
+        <span className="font-mono text-xs text-muted max-sm:hidden">{call.name}</span>
+        <span className="ml-auto">
+          <Status tone={style.tone}>{style.label}</Status>
+        </span>
       </div>
 
       {args.length > 0 && (
@@ -132,7 +134,7 @@ export function ToolCallCard({ call, result, approval, deciding, live, onDecide 
           <p className={`mt-0.5 text-xs ${safeguard ? "text-amber" : "text-muted"}`}>
             {approval.reason}
             {approval.risk !== "read" && !safeguard
-              ? ` · ${approval.risk === "execute" ? "Runs code on this computer" : call.name === "remember" ? "Kept in every future chat" : "Changes files"}`
+              ? `. ${approval.risk === "execute" ? "It runs code on this computer" : call.name === "remember" ? "It is kept in every future chat" : "It changes files"}.`
               : ""}
           </p>
           <div className="mt-2.5 flex flex-wrap justify-end gap-2">
@@ -164,7 +166,7 @@ export function ToolCallCard({ call, result, approval, deciding, live, onDecide 
       )}
 
       {call.name === "propose_plan" && state === "done" && (
-        <button type="button" className="btn-primary mt-2 py-1 text-sm" onClick={() => window.dispatchEvent(new Event(OPEN_PLANS_EVENT))}>
+        <button type="button" className="btn-primary mt-2" onClick={() => window.dispatchEvent(new Event(OPEN_PLANS_EVENT))}>
           Review plan
         </button>
       )}
@@ -172,10 +174,10 @@ export function ToolCallCard({ call, result, approval, deciding, live, onDecide 
       {result && (
         <details className="mt-1.5" open={state === "done" && (call.name === "run_python" || call.name === "run_command")}>
           <summary className="cursor-pointer text-xs text-muted select-none hover:text-parchment">
-            {state === "done" ? `Result · ${result.content.length.toLocaleString()} characters` : result.content}
+            {state === "done" ? `Result, ${result.content.length.toLocaleString()} characters` : result.content}
           </summary>
           {state === "done" && (
-            <pre className="mt-1.5 max-h-64 overflow-auto rounded border border-line/70 bg-[#0b0b0b] p-2 font-mono text-[0.78rem] leading-relaxed whitespace-pre-wrap text-parchment">
+            <pre className="mt-1.5 max-h-64 overflow-auto rounded border border-line/70 bg-obsidian p-2 font-mono text-[0.78rem] leading-relaxed whitespace-pre-wrap text-parchment">
               {result.content}
             </pre>
           )}

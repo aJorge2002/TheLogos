@@ -1,210 +1,159 @@
 # The Logos
 
-*Reason. Wisdom. Action.*
+A private AI workspace that runs entirely on one laptop: chat with tools, knowledge search, image
+generation, and agents that build a finished website from a business name.
 
-The Logos is a private, local-first personal AI hub. V1 is a polished chat application for
-models running on your own computer through [Ollama](https://ollama.com), with persistent
-conversation memory. Nothing leaves your machine unless you explicitly configure an external
-provider.
+![Web Studio showing a finished website, with a field to request a change](docs/images/web-studio.webp)
 
-## Features (V1)
+## The problem
 
-- Streaming chat with any local Ollama model, with a model selector
-- Stop generation at any moment (the partial reply is kept)
-- Reasoning models: thinking is shown separately in a collapsible panel
-- Persistent conversation history (SQLite) — create, reopen, rename, delete
-- Markdown rendering with code blocks and one-click copy
-- Settings: default model, system prompt, history window, context window, temperature
-- System status: backend, Ollama connectivity, models, active model, storage
-- **Tools, under your control**: The Logos can check the time, read and write text files in
-  folders you allow, and run Python or PowerShell — each use follows your rules, asks first
-  when you want it to, and is recorded in an activity log (Settings → Permissions / Activity)
-- Responsive layout for desktop and narrow windows
-- An opening sequence on launch — click or press any key to skip; it is not shown if
-  Windows is set to reduce animations
+Local models are private and free to run, but small. An 8B model on an integrated GPU invents facts,
+forgets instructions, and shares its memory with everything else on the machine. The Logos is an answer to
+one question: **how much dependable work can a small local model do if the system around it is built
+well?**
 
-## Requirements
+The approach is to let the model do what it is good at (language) and give everything else to code: what
+it may do, what it may claim, how much it can read at once, and what happens when it fails.
 
-- Windows 11 (other platforms work with the manual commands below)
-- [uv](https://docs.astral.sh/uv/) (installs Python 3.12 automatically)
-- Node.js 20+ (only needed to build the interface)
-- Ollama, running, with at least one model pulled (e.g. `ollama pull qwen3:8b`)
+## What it does
 
-## Start
+- **Chat** with any local Ollama model: streaming, reasoning shown separately, attachments, citations from
+  your own documents, and measured speed and context use under every reply.
+- **Tools under control.** Files, Python, PowerShell, images, notes. Each use goes through a policy, asks
+  you when it should, and lands in a log the app itself cannot edit.
+- **Web Studio.** a name goes in; a design brief, checked copy, four generated photos and a one-page
+  website come out. Then ask for changes in plain words.
+- **Departments** that work side by side and hand work to each other, and stop where a person must decide.
+- **Plans**: multi-step or scheduled work that you approve before it runs, and that resumes after a restart.
+- **Library** and Obsidian notes, searched by meaning and by words together.
 
-### Desktop icon (recommended)
+## How a website gets built
 
-Create a **The Logos** icon on the Desktop and in the Start menu (once):
+![The build log: a refused draft, the photos and the page checks](docs/images/build-log.webp)
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install-shortcuts.ps1
+The model never writes HTML. It answers in JSON, and code decides whether the answer is good enough.
+Copy that claims something nobody said, or that would fit any business, is sent back with the exact
+sentence. In the build above the model promised to come *"promptly"*, then fell back on *"solutions"*; both
+drafts were refused and the third passed.
+
+The page is rendered from a tested template, checked (headings, images, links, contrast, weight, no
+outside requests), and only then put in place of the previous version, in one step that is undone if
+anything goes wrong.
+
+## Tools ask first
+
+![A Python script waiting for approval in the chat](docs/images/approval.webp)
+
+The model proposed the script; nothing runs until it is allowed. Every decision is recorded in an audit
+log that the database itself refuses to change.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["React interface"] -->|"HTTP, NDJSON"| API["FastAPI<br/>one local process"]
+    API --> AGENT["Agent loop<br/>policy, approval, audit"]
+    API --> DEPT["Departments<br/>work orders"]
+    DEPT --> AGENT
+    AGENT --> NOUS["Providers<br/>context fitting, metrics"] --> OLLAMA["Ollama"]
+    AGENT --> TOOLS["Tools, library,<br/>hybrid search"] --> DB[("SQLite<br/>and files")]
+    DEPT --> IMG["Image engine<br/>OpenVINO"]
+    OLLAMA --> GPU[("One shared GPU")]
+    IMG --> GPU
 ```
 
-The icon plays the opening sequence directly on your desktop (a frameless splash, drawn
-natively by `assets\splash.ps1`) while the server starts in a minimized window titled
-*The Logos server*; as the splash fades, The Logos opens in its own app window (Microsoft
-Edge app mode: no tabs or address bar). Click the splash or press any key to dismiss it.
-If The Logos is already running, the icon plays the splash and opens the window again; if The Logos was
-updated since that server started, the icon restarts the server first. To stop The Logos, close the
-*The Logos server* window; closing the app window alone leaves the server running.
+Python 3.12, FastAPI, SQLite and React 19 with four runtime dependencies in the interface. No cloud
+service, message queue, vector database or agent framework. Details and the data model:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-To pin it to the taskbar: right-click the desktop icon → **Show more options** → **Pin to taskbar**.
-Remove the icons with `.\install-shortcuts.ps1 -Remove`. The icon is drawn by
-`assets\make-icon.ps1` into `assets\logos.ico`.
+### Decisions worth asking about
 
-### From a terminal
+| Decision | Why | What it costs |
+|---|---|---|
+| Content as JSON, page from a template | Markup, contrast and accessibility stop depending on the model | Every site shares three themes and one layout |
+| Refuse and explain, up to three times | A small model fixes a named sentence far better than a general rule | Minutes per rewrite; sometimes a build fails and says why |
+| One policy path for every model action | Nothing to audit twice, nothing that slips past | Tools need approvals that a demo would skip |
+| Fit every prompt to 16K tokens | The GPU also draws the screen; a larger context makes the laptop sluggish | Long chats are condensed for the model (never for you) |
+| Unload the chat model before photos | Both do not fit in shared graphics memory | A few seconds of reloading afterwards |
+| SQLite and one process | One file to back up, nothing to operate | One user, one machine |
 
-Double-click **`start.cmd`**, or from PowerShell in the project folder:
+The full record, including what was tried and dropped, is in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Measured on the reference laptop
+
+Intel Core Ultra 7 258V, Arc 140V integrated GPU, 32 GB of shared memory, Windows 11, Ollama 0.40.25,
+`qwen3:8b` (Q4_K_M) at a 16K context. Measured on 2026-12-24 by the app itself; single runs, not averages.
+
+| What | Measured |
+|---|---|
+| Writing speed | 12.5 to 12.8 tokens per second |
+| First token, model in memory and the chat already read | 0.9 s |
+| First token on a cold start (12.0 s of it loading the model, 2,883 tokens to read) | 28.6 s |
+| Model in memory | 6.4 GB, all of it on the GPU |
+| A website from a name, two builds | 13 min 5 s and 14 min 51 s |
+| of which: writing the copy (three drafts) | 8 min 27 s |
+| of which: four photos | 5 min 18 s |
+| A change in wording, all photos kept | 3 min 37 s |
+| A change to one photo | 3 min 18 s, including a server killed and restarted halfway |
+
+
+You can reproduce the chat figures by opening the time under any reply, and the build figures in any build
+log. The numbers come from Ollama's counters and a monotonic clock
+([metrics.py](backend/nous/metrics.py)); what is not reported is not shown.
+
+![A chat with the measurements of a reply and the runtime panel open](docs/images/chat.webp)
+
+## Privacy
+
+- The server listens on `127.0.0.1` only, refuses other `Host` names and requests from other websites.
+- Nothing leaves the computer unless you configure an external provider yourself; the interface marks such
+  models. The interface loads no outside fonts, scripts or images.
+- Keys live in `.env` and are never stored in the database or returned by the API.
+- An incognito chat lives in a throwaway database that is deleted when you leave it.
+- Optional phone access works on the home network, behind a passcode.
+
+## Install and run
+
+You need Windows 11, [uv](https://docs.astral.sh/uv/), Node.js 20 or newer, and
+[Ollama](https://ollama.com) with a model:
+
+```powershell
+ollama pull qwen3:8b
+```
+
+```powershell
+ollama pull qwen3-embedding:0.6b
+```
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\start.ps1
 ```
 
-The script installs dependencies on first run, rebuilds the interface when its sources
-change, checks Ollama, starts the server at <http://127.0.0.1:8000> and opens your browser.
-Close the window (or press Ctrl+C) to stop. Options: `-NoBrowser`, `-Rebuild`, `-AppWindow`,
-`-Splash` (desktop opening sequence).
+The script installs dependencies on first run, builds the interface, starts the server at
+<http://127.0.0.1:8000> and opens it. `install-shortcuts.ps1` adds a desktop icon.
 
-Your conversations are stored in `data\logos.db` and survive restarts.
+`qwen3-embedding` is needed for knowledge search only. Image generation needs an OpenVINO model in
+`data\models` (Z-Image Turbo, 9.6 GB); without one everything else works and websites are built without
+photos.
 
-### Manual start
+On other systems, start it by hand: `uv sync`, then `npm ci` and `npm run build` in `frontend/`, then
+`uv run python -m backend.main`. Only Windows is tested. For hot reload run `npm run dev` in `frontend/`.
 
-```powershell
-uv sync
-cd frontend; npm ci; npm run build; cd ..
-uv run python -m backend.main
-```
+### Configuration
 
-### Development (hot reload)
-
-Run the backend as above, then in `frontend/`: `npm run dev` and open <http://127.0.0.1:5173>
-(API calls are proxied to port 8000).
-
-## Configuration
-
-Copy `.env.example` to `.env` and uncomment what you need. All settings are optional.
+All settings are optional. Copy `.env.example` to `.env` and uncomment what you need.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `LOGOS_HOST` / `LOGOS_PORT` | `127.0.0.1` / `8000` | Server address. Keep the host local: there is no authentication. |
-| `LOGOS_DATA_DIR` | `./data` | Where the SQLite database lives |
-| `OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama endpoint |
-| `LOGOS_REQUEST_TIMEOUT` | `300` | Seconds to wait on a model (covers load time) |
-| `LOGOS_OPENAI_BASE_URL` | *(unset)* | Enables an OpenAI-compatible provider (LM Studio, llama.cpp, vLLM, or a cloud API) |
-| `LOGOS_OPENAI_API_KEY` | *(unset)* | API key for that provider |
-| `LOGOS_OPENAI_LABEL` | `OpenAI-compatible` | Display name for that provider |
-| `LOGOS_SITES_DIR` | `Documents\Logos Websites` | Where Web Studio saves the websites it builds |
-| `LOGOS_EDGE_PATH` | *(found automatically)* | Microsoft Edge, used for site preview screenshots |
-
-A non-local `LOGOS_OPENAI_BASE_URL` sends the messages of conversations using that provider's
-models to that service. The interface marks such models and providers as *external*.
-
-Preferences (default model, system prompt, context sizes, temperature) are edited in the
-app under **Settings** and stored in SQLite.
-
-### On your phone (same Wi-Fi)
-
-Run `.\phone-access.ps1` once: it creates a passcode, allows The Logos through the Windows
-Firewall on **private (home) networks only** (asks for administrator approval), and shows the
-address to open on your phone, e.g. `http://192.168.1.24:8000`. Click The Logos icon to restart
-it. Easiest: on this PC open **Settings → System status → Phone → Show QR code** and scan it
-with the phone's camera. The phone opens The Logos already signed in (the code works once, for
-5 minutes). Otherwise the phone asks for the passcode once and remembers it for 30 days; this PC
-never needs it.
-Five wrong passcodes lock a device out for 15 minutes. The PC must be on and The Logos running.
-Use it only on a home Wi-Fi you trust (the connection is plain HTTP). `.\phone-access.ps1 -Off`
-turns it off; `-NewPasscode` signs every device out.
-
-### Incognito chats
-
-**Incognito chat** (under *New conversation*) keeps nothing: no history, no attachments, no
-generated images. It is deleted when you leave it, close the window or stop The Logos. Tools that
-save files to your folders are off. The audit log notes only that an action happened (which tool,
-allowed or not), never what it was about.
-
-### Business: your agency's departments
-
-Open **Business** in the sidebar. The agency works as four departments that run side by side and
-hand work to each other — and stop wherever you must approve something:
-
-- **Web Studio** — type a business name, press **Build**. It works out the trade, picks a design
-  (from the design lectures and reference screenshots in your Library), writes honest copy, makes
-  four photos on the GPU and builds a one-page site with desktop and phone previews — about 3–5
-  minutes. Sites are saved in `Documents\Logos Websites\<business>\` (`index.html`, `images\`,
-  `preview.png`, `site.json`, `README.txt` on how to publish); rebuilding keeps the old version.
-  It never invents facts: unknown phone, email or address show as yellow `[Add …]` placeholders.
-- **Outreach** — then drafts a short email in your own style with your offer and the legal footer.
-  Edit it, **Approve**, **Copy** it into your mail, attach the preview, send it yourself, and
-  **Mark sent**: the business becomes *Contacted* and the follow-up is scheduled.
-  The Logos never sends email.
-- **Sales** — qualifies businesses, asks you for missing contact details, and on the follow-up
-  date has Outreach draft a follow-up if they have not replied.
-- **Director** — opens work for the others when you ask in a chat, e.g. *"Build sites for every
-  found prospect without a website"*, and reports in the daily briefing.
-
-**Getting businesses in.** The Logos does not search the web. Paste a list — for example a table
-ChatGPT made for you, or rows from a spreadsheet — into **Prospects → Paste a list** (or into a
-chat: *"build sites for these"*), or import a CSV. Then **Build sites for these**. Check such lists:
-a search assistant can be wrong about who has no website.
-
-**Make each site theirs.** On a business in Prospects, fill in **Colours** (*"blue and orange like
-their vans"*), **Personality** (*"family-owned, friendly"*) and **Facts their website may state**
-(*"Serving Jupiter since 1990"*) before building — or tell the chat. Web Studio uses their colours,
-writes in that voice and may state those facts, and still never invents others.
-
-The **Floor** shows the whole company live (what each department is doing, handoffs, failures with
-**Retry**, everything waiting for you). **Prospects** has *Build site* / *Draft outreach* per
-business and for a selection. **Settings** (in Business) holds your name, agency, postal address
-(required in commercial email), offer, follow-up delay, auto-handoff switches and a model per
-department (default `qwen3:8b`; `gpt-oss:20b` writes better copy, slower).
-
-### Images and marketing
-
-- **Attach images** (paperclip or drag-and-drop) to any message — they are saved to the Library.
-  Models that can see images (`logos-engineer`, `mimo-v2.6`) look at them; others use them as references.
-- **Create images on this computer**: *"Create a photo of…"*, *"make a moodier version of this"*
-  (with an attached image), *"replace the top-left corner with…"*. About 40 seconds each on the
-  Intel Arc GPU (quality *high*: about 1.5 minutes, 1280 px, more detail); every image is saved to the Library with its prompt and settings.
-- **Finished marketing images**: set your brand once in **Settings → Brand** (colours, fonts,
-  logo), then ask *"Make an Instagram post for… with the headline …"*. The picture is generated,
-  then your exact words are typeset in your fonts — never misspelled. Sizes: Instagram post,
-  portrait and story, Facebook, LinkedIn, X, YouTube thumbnail, web banner.
-- Two image models live in `data\models`: **Z-Image Turbo** (8-bit, 9.6 GB, Apache 2.0) creates images
-  and variations; **Juggernaut-XL v9** (3.5 GB, CreativeML OpenRAIL-M) edits regions. Both licences
-  allow commercial use of the images (Juggernaut's with use-based restrictions). One is in memory at
-  a time.
-
-### The Library of Alexandria
-
-Open **Settings → Library of Alexandria** (or the temple icon in the sidebar) to keep documents
-and data sets in The Logos: CSV, TSV, Excel (.xlsx), JSON, PDF, Markdown and text, up to 50 MB
-each. Each item shows its columns, types, statistics and first rows, or its pages, headings and
-opening text. Ask about them in any conversation — *"What is in my library?"*, *"Analyse
-sales.csv from my library"*. The Logos can read library files but never changes or deletes them;
-they are stored in `data\library`.
-
-### Tools and permissions
-
-Open **Settings → Permissions**:
-
-- **Let The Logos use tools** turns all tools on or off.
-- **Allowed folders**: file tools can only see inside folders you add here (full paths). Secrets
-  (`.env`, keys), version control, environments and databases stay hidden even inside them.
-- **Tools**: each tool's rule — *Allow*, *Ask first* (an approval card appears in the chat
-  with **Allow once**, **Allow for this conversation** or **Deny**), or *Never*. Unanswered
-  requests are denied after 10 minutes. Writing files and running code default to *Ask first*.
-
-**Safeguards** ask even for tools set to *Allow*: deleting, moving or overwriting files, disks,
-the registry, shutting down, stopping programs, network access, starting other programs or
-shells, hidden or generated code — and anything beyond reading after the model has read a file.
-They catch the usual ways of doing these things, not every way: code is **not sandboxed** and
-runs with your permissions, in `data\workspace`, for at most 60 seconds, without your API keys.
-
-**Settings → Activity** lists every tool action and decision; the log cannot be edited or deleted.
-After the model reads a file, any tool beyond reading always asks first.
-
-On first start after updating, The Logos upgrades its database and keeps a copy of the
-previous one as `data\logos.v1-backup.db`.
+| `LOGOS_DATA_DIR` | `./data` | The database, library and models |
+| `LOGOS_SITES_DIR` | `Documents\Logos Websites` | Where Web Studio saves websites |
+| `LOGOS_EDGE_PATH` | *(found automatically)* | Microsoft Edge, for website previews |
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama |
+| `LOGOS_REQUEST_TIMEOUT` | `300` | Seconds to wait on a model, including loading |
+| `LOGOS_IMAGE_MODEL` / `LOGOS_IMAGE_EDIT_MODEL` | Z-Image Turbo / Juggernaut-XL v9 | Folders in `data\models` |
+| `LOGOS_EMBED_MODEL` | `qwen3-embedding:0.6b` | Embeddings for knowledge search |
+| `LOGOS_OPENAI_BASE_URL`, `_API_KEY`, `_LABEL` | *(unset)* | An OpenAI-compatible provider, such as LM Studio. A non-local address sends that provider's chats to it. |
 
 ## Tests
 
@@ -212,12 +161,23 @@ previous one as `data\logos.v1-backup.db`.
 .\test.ps1
 ```
 
-Runs the backend suite (pytest) and the frontend typecheck and suite (vitest).
+586 backend tests (two more are skipped: one needs the GPU, one needs a Windows setting) and 124 interface
+tests. They use a fake provider and temporary folders: never your data, your models or the network. The
+real image model has its own opt-in test (`LOGOS_TEST_GPU=1`).
+
+## Limits
+
+- An 8B model still writes plain copy, and a build can fail its checks four times. It then says so, keeps
+  what was finished, and can be tried again.
+- Generated photos can show garbled small text or odd tools. Look before you publish.
+- Code the model runs is **not sandboxed**. Safeguards catch the usual dangerous actions, not all of them;
+  approvals are the real protection.
+- One generation at a time in the chat. A department and a chat can compete for the GPU, and both slow down.
+- Websites are one page with three themes. There is no hosting, CMS or form handling, by design.
+- It is built for one person on one Windows computer.
 
 ## Documentation
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Roadmap](docs/ROADMAP.md)
-- [Progress](docs/PROGRESS.md)
-- [Decisions](docs/DECISIONS.md)
-- [Contributor conventions](AGENTS.md)
+[User guide](docs/GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Decisions](docs/DECISIONS.md) ·
+[Demo script](docs/DEMO.md) · [Refinement report](docs/REFINEMENT.md) · [Progress](docs/PROGRESS.md) · [Roadmap](docs/ROADMAP.md) ·
+[Conventions](AGENTS.md)

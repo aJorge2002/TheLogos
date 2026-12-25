@@ -169,12 +169,13 @@ def favicon(name: str, accent: str, ink: str) -> str:
     return "data:image/svg+xml," + quote(svg)
 
 
-def json_ld(facts: dict[str, Any], schema_type: str, content: dict[str, Any]) -> str:
+def json_ld(facts: dict[str, Any], schema_type: str, content: dict[str, Any], has_photo: bool = True) -> str:
     """LocalBusiness structured data with only what is known about the business."""
     data: dict[str, Any] = {"@context": "https://schema.org", "@type": schema_type, "name": facts["name"]}
     if content.get("seo_description"):
         data["description"] = content["seo_description"]
-    data["image"] = "images/hero.jpg"
+    if has_photo:
+        data["image"] = "images/hero.jpg"
     if facts.get("location"):
         data["address"] = facts["location"]
         data["areaServed"] = facts["location"]
@@ -350,7 +351,7 @@ def render_site(
         contact_lines.append(f'<p class="contact-line">Phone: {_placeholder(PHONE_PLACEHOLDER)}</p>')
     where = _e(location) if location else _placeholder(ADDRESS_PLACEHOLDER)
 
-    call_bar = f'<a class="call-bar" href="{tel}" aria-label="Call {_e(name)}">{ICON_PHONE}Call {_e(phone)}</a>' if phone else ""
+    call_bar = f'<a class="call-bar" href="{tel}">{ICON_PHONE}Call {_e(phone)}</a>' if phone else ""
     credit_line = f'<p class="credit">{_e(credit)}</p>' if credit else ""
     footer_contact = " · ".join(x for x in (_e(phone), _e(email), _e(location)) if x)
     nav = '<a href="#services">Services</a><a href="#how">How it works</a><a href="#about">About</a><a href="#faq">Questions</a><a href="#contact">Contact</a>'
@@ -366,11 +367,11 @@ def render_site(
 <meta property="og:type" content="website">
 <meta property="og:title" content="{_e(content.get("seo_title") or name)}">
 <meta property="og:description" content="{_e(content.get("seo_description"))}">
-<meta property="og:image" content="images/hero.jpg">
+{f'<meta property="og:image" content="{_e(hero_image)}">' if hero_image else ''}
 <meta name="theme-color" content="{theme.footer_bg}">
 <link rel="icon" href="{favicon(name, accent, ink)}">
 <script type="application/ld+json">
-{json_ld(facts, schema_type, content)}
+{json_ld(facts, schema_type, content, bool(hero_image))}
 </script>
 <style>{css}</style>
 </head>
@@ -398,7 +399,7 @@ def render_site(
     </div>
   </section>
   <div class="wrap quote-wrap">
-    <div class="quote-card" aria-labelledby="quote-title">
+    <div class="quote-card" role="group" aria-labelledby="quote-title">
       <h2 id="quote-title">Get a quote</h2>
       <ul class="quote-items" aria-label="What to tell us">{quote_items}</ul>
       {quote_action}
@@ -643,6 +644,8 @@ nav a:hover::after{{transform:scaleX(1)}}
 @media (min-width:760px){{.call-bar{{display:none}}}}
 /* motion: CSS only, and only for people who have not asked for less */
 @keyframes rise{{from{{opacity:0;transform:translateY(22px)}}to{{opacity:1;transform:none}}}}
+/* Below the fold things only move: hidden until scrolled to, they were blank in print and full-page captures. */
+@keyframes lift{{from{{transform:translateY(22px)}}to{{transform:none}}}}
 @keyframes wipe{{from{{opacity:0;transform:translateX(40px)}}to{{opacity:1;transform:none}}}}
 @media (prefers-reduced-motion:no-preference){{
 .hero-text>*{{animation:rise .7s cubic-bezier(.2,.7,.2,1) both}}
@@ -653,10 +656,16 @@ nav a:hover::after{{transform:scaleX(1)}}
 .hero-media{{animation:wipe .9s .1s cubic-bezier(.2,.7,.2,1) both}}
 .quote-card{{animation:rise .7s .4s cubic-bezier(.2,.7,.2,1) both}}
 @supports (animation-timeline:view()){{
-.reveal{{animation:rise linear both;animation-timeline:view();animation-range:entry 0% entry 35%}}
+.reveal{{animation:lift linear both;animation-timeline:view();animation-range:entry 0% entry 35%}}
 }}
 }}
 @media (prefers-reduced-motion:reduce){{html{{scroll-behavior:auto}}}}
+@media print{{
+*,*::before,*::after{{animation:none!important}}
+.site-header{{position:static}}
+.call-bar,.skip{{display:none}}
+.service,.step,.faq details{{break-inside:avoid}}
+}}
 """
 
 

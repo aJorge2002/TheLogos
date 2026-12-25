@@ -78,7 +78,7 @@ describe("shapeOf", () => {
     expect(shapeOf(dataset.profile)).toBe("120 rows × 2 columns");
     expect(shapeOf(document.profile)).toBe("12 pages");
     expect(shapeOf({ format: "markdown", words: 1500 })).toBe("1,500 words");
-    expect(shapeOf({ format: "json", structure: "object", keys: ["a", "b"] })).toBe("JSON object · 2 keys");
+    expect(shapeOf({ format: "json", structure: "object", keys: ["a", "b"] })).toBe("JSON object, 2 keys");
   });
 });
 
@@ -87,7 +87,6 @@ describe("LibraryPanel", () => {
     render(<LibraryPanel />);
     expect(await screen.findByText("sales.csv")).toBeTruthy();
     expect(screen.getByText("meditations.pdf")).toBeTruthy();
-    expect(screen.getByText(/2 scrolls/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Documents (1)" }));
     expect(screen.queryByText("sales.csv")).toBeNull();
@@ -101,7 +100,7 @@ describe("LibraryPanel", () => {
     render(<LibraryPanel />);
     fireEvent.click(await screen.findByText("sales.csv"));
     expect(screen.getByRole("heading", { name: "sales.csv" })).toBeTruthy();
-    expect(screen.getByText("3 – 99.5 · mean 41.2")).toBeTruthy();
+    expect(screen.getByText("3 – 99.5, mean 41.2")).toBeTruthy();
     expect(screen.getAllByText("2026-01").length).toBeGreaterThan(0);
     expect(screen.getByText(dataset.path)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Library" }));
@@ -140,6 +139,6 @@ describe("LibraryPanel", () => {
   it("welcomes an empty library", async () => {
     mocks.library.mockResolvedValue(listing([]));
     render(<LibraryPanel />);
-    expect(await screen.findByText(/The shelves are empty/)).toBeTruthy();
+    expect(await screen.findByText("Your library is empty")).toBeTruthy();
   });
 });

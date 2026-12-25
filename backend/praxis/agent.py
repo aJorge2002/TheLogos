@@ -37,6 +37,7 @@ from backend.nous import (
 )
 from backend.nous.compaction import CompactionFailed, summarise
 from backend.nous.context import LOW_BUDGET, plan_fold
+from backend.nous.metrics import ReplyClock
 from backend.praxis.approvals import ApprovalBroker
 from backend.praxis.files import FileSandbox
 from backend.praxis.policy import Permissions, decide, offered_tools
@@ -208,6 +209,7 @@ async def run_turn(
     specs = runtime.specs() if runtime else None
     warned_low = False
     compaction_failed = False  # one failed summary per turn is enough; then leave the oldest out
+    clock: ReplyClock | None = None  # times the model step being written
 
     def save(**fields: Any) -> dict[str, Any] | None:
         cited = list(runtime.citations) if runtime and runtime.citations else None
@@ -274,8 +276,10 @@ async def run_turn(
                 )
 
             upstream = provider.stream_chat(model, context, options, tools=specs)
+            clock = ReplyClock(ctx)
             try:
                 async for event in upstream:
+                    clock.saw(event.type)
                     if event.type == "content":
                         content.append(event.text)
                         yield _line({"type": "delta", "text": event.text})
@@ -301,7 +305,7 @@ async def run_turn(
 
             if not calls:
                 if "".join(content).strip():
-                    final = save(status="complete")
+                    final = save(status="complete", stats=clock.metrics(stats))
                 else:
                     # Seen live: a model reasons, then emits a tool call Ollama cannot parse,
                     # leaving no answer and no call. Explain it rather than show a blank reply.
@@ -314,7 +318,7 @@ async def run_turn(
                 yield _line({"type": "done", "message": final, "content": "".join(content), "tool_calls": [], "stats": stats})
                 return
 
-            save(status="complete", tool_calls=[call.as_dict() for call in calls])
+            save(status="complete", tool_calls=[call.as_dict() for call in calls], stats=clock.metrics(stats))
             open_reply = False
             handed_off = False
 
@@ -440,7 +444,7 @@ async def run_turn(
             next_reply = store.add_message(
                 conversation_id, "assistant", "", status="streaming", provider=provider.id, model=model
             )
-            current_id, content, thinking, open_reply = next_reply["id"], [], [], True
+            current_id, content, thinking, open_reply, clock = next_reply["id"], [], [], True, None
             yield _line({"type": "assistant_message", "message": next_reply})
 
         message = save(status="error", error=f"Stopped after {MAX_STEPS} tool steps")
@@ -459,5 +463,5 @@ async def run_turn(
         yield _line({"type": "error", "detail": f"Internal error: {exc}", "status": 500, "code": "internal_error", "message": message})
     finally:
         if open_reply:
-            save(status="cancelled")
+            save(status="cancelled", stats=clock.metrics({}) if clock else None)
             log.info("Turn cancelled by client")

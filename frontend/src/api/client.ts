@@ -19,7 +19,10 @@ import type {
   CompanyFloor,
   Department,
   OutreachDraft,
+  Runtime,
   Site,
+  SiteBrief,
+  SiteFiles,
   WorkOrder,
   Vault,
   ModelsResponse,
@@ -81,6 +84,7 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   status: () => json<SystemStatus>("/api/status"),
   models: () => json<ModelsResponse>("/api/models"),
+  runtime: () => json<Runtime>("/api/runtime"),
   settings: () => json<Settings>("/api/settings"),
   updateSettings: (changes: Partial<Settings>) =>
     json<Settings>("/api/settings", { method: "PATCH", body: JSON.stringify(changes) }),
@@ -133,7 +137,7 @@ export const api = {
   detectedVaults: () => json<{ name: string; path: string }[]>("/api/knowledge/vaults/detected"),
   businessToday: () => json<BusinessToday>("/api/business/today"),
   companyFloor: () => json<CompanyFloor>("/api/company"),
-  buildSite: (name: string) => json<WorkOrder>("/api/company/build", { method: "POST", body: JSON.stringify({ name }) }),
+  buildSite: (brief: SiteBrief) => json<WorkOrder>("/api/company/build", { method: "POST", body: JSON.stringify(brief) }),
   assignWork: (department: Department, kind: string, prospectIds: number[]) =>
     json<WorkOrder[]>("/api/company/orders", { method: "POST", body: JSON.stringify({ department, kind, prospect_ids: prospectIds }) }),
   workOrders: (filters: { department?: Department; prospect_id?: number } = {}) => {
@@ -145,6 +149,9 @@ export const api = {
   orderAction: (id: number, action: "retry" | "cancel" | "resolve") => json<WorkOrder>(`/api/company/orders/${id}/${action}`, { method: "POST" }),
   sites: () => json<Site[]>("/api/company/sites"),
   rebuildSite: (id: number) => json<WorkOrder>(`/api/company/sites/${id}/rebuild`, { method: "POST" }),
+  reviseSite: (id: number, request: string) =>
+    json<WorkOrder>(`/api/company/sites/${id}/revise`, { method: "POST", body: JSON.stringify({ request }) }),
+  siteFiles: (id: number) => json<SiteFiles>(`/api/company/sites/${id}/files`),
   openSiteFolder: async (id: number) => {
     await send(`/api/company/sites/${id}/open-folder`, { method: "POST" });
   },

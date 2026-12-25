@@ -164,6 +164,13 @@ def company(app):
     return app.state.company
 
 
+@pytest.fixture
+def client(app):
+    """The API without its background workers: these tests run each order themselves, and a worker
+    picking up the same order at the same moment made them fail now and then."""
+    return TestClient(app, base_url="http://127.0.0.1")
+
+
 def run(company, order_id):
     return anyio.run(company.run_order, order_id)
 
@@ -288,7 +295,7 @@ def test_the_copywriter_never_sees_our_research_notes():
 def test_page_uses_known_contacts():
     html = page(phone="0113 496 0000", email="hello@crumb.example", location="Leeds")
     assert 'href="tel:01134960000"' in html and 'href="mailto:hello@crumb.example"' in html
-    assert "call-bar" in html
+    assert re.search(r'class="call-bar" href="tel:\d+">', html)  # its name is its text (no aria-label that says something else)
     hero = html[html.index('class="hero"'):html.index('id="services"')]
     assert "Call 0113 496 0000" in hero and "Leeds" in hero  # the number and the town up front
     # On phones the call bar does the header button's job (seen live: the button wrapped onto two lines).

@@ -72,7 +72,7 @@ export function KnowledgePanel() {
             <strong className="text-ivory">{status.passages.toLocaleString()}</strong> passages from {status.library_documents} Library
             document{status.library_documents === 1 ? "" : "s"} and {status.vault_notes} note{status.vault_notes === 1 ? "" : "s"}
           </p>
-          <button type="button" className="btn-ghost py-1" disabled={busy || status.syncing} onClick={() => void syncNow()}>
+          <button type="button" className="btn-ghost" disabled={busy || status.syncing} onClick={() => void syncNow()}>
             {status.syncing ? "Indexing…" : "Sync now"}
           </button>
         </div>
@@ -88,7 +88,7 @@ export function KnowledgePanel() {
       </section>
 
       <section aria-label="Obsidian vaults">
-        <h3 className="smallcaps mb-2 text-sm text-bronze">Obsidian</h3>
+        <h3 className="mb-2 section-title">Obsidian</h3>
         {status.vaults.length === 0 && <p className="text-xs text-muted">No vault connected.</p>}
         <ul className="space-y-2">
           {status.vaults.map((vault) => (
@@ -100,7 +100,7 @@ export function KnowledgePanel() {
                 </div>
                 <button
                   type="button"
-                  className="btn-ghost py-1 text-xs"
+                  className="btn-ghost"
                   disabled={busy}
                   onClick={() => void save(status.vaults.filter((v) => v.path !== vault.path), status.auto)}
                 >
@@ -116,7 +116,7 @@ export function KnowledgePanel() {
                     void save(status.vaults.map((v) => (v.path === vault.path ? { ...v, write: e.target.checked } : v)), status.auto)
                   }
                 />
-                May write notes in <span className="font-mono">{vault.name}\Logos\</span> — every write asks you first
+                May write notes in <span className="font-mono">{vault.name}\Logos\</span>, every write asks you first
               </label>
             </li>
           ))}
@@ -129,7 +129,7 @@ export function KnowledgePanel() {
                 <button
                   key={d.path}
                   type="button"
-                  className="btn-ghost py-1 text-xs"
+                  className="btn-ghost"
                   disabled={busy}
                   title={d.path}
                   onClick={() => void save([...status.vaults, { name: d.name, path: d.path, write: false }], status.auto)}
@@ -177,7 +177,7 @@ function Memories({ memories, onChange, onError }: { memories: Memory[]; onChang
 
   return (
     <section aria-label="Memories">
-      <h3 className="smallcaps mb-1 text-sm text-bronze">Memories</h3>
+      <h3 className="mb-1 section-title">Memories</h3>
       <p className="mb-2 text-xs text-muted">Facts The Logos keeps in mind in every chat. It may suggest new ones; each needs your approval.</p>
       <ul className="space-y-1">
         {memories.map((memory) =>
@@ -190,8 +190,8 @@ function Memories({ memories, onChange, onError }: { memories: Memory[]; onChang
                   void run(() => api.updateMemory(memory.id, editing.text)).then(() => setEditing(null));
                 }}
               >
-                <input className="field py-1 text-sm" value={editing.text} maxLength={500} autoFocus onChange={(e) => setEditing({ id: memory.id, text: e.target.value })} aria-label="Memory" />
-                <button type="submit" className="btn-ghost py-1 text-xs">
+                <input className="field" value={editing.text} maxLength={500} autoFocus onChange={(e) => setEditing({ id: memory.id, text: e.target.value })} aria-label="Memory" />
+                <button type="submit" className="btn-ghost">
                   Save
                 </button>
               </form>
@@ -215,8 +215,8 @@ function Memories({ memories, onChange, onError }: { memories: Memory[]; onChang
         )}
       </ul>
       <form className="mt-2 flex gap-2" onSubmit={add}>
-        <input className="field py-1 text-sm" placeholder="e.g. My business is called Solwise" value={draft} maxLength={500} onChange={(e) => setDraft(e.target.value)} aria-label="New memory" />
-        <button type="submit" className="btn-ghost py-1 text-xs" disabled={!draft.trim()}>
+        <input className="field" placeholder="e.g. My business is called Solwise" value={draft} maxLength={500} onChange={(e) => setDraft(e.target.value)} aria-label="New memory" />
+        <button type="submit" className="btn-ghost" disabled={!draft.trim()}>
           Remember
         </button>
       </form>
@@ -242,10 +242,10 @@ function SearchTest() {
 
   return (
     <section aria-label="Try a search">
-      <h3 className="smallcaps mb-2 text-sm text-bronze">Try a search</h3>
+      <h3 className="mb-2 section-title">Try a search</h3>
       <form className="flex gap-2" onSubmit={search}>
-        <input className="field py-1 text-sm" placeholder="What do my notes say about…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search knowledge" />
-        <button type="submit" className="btn-ghost py-1 text-xs" disabled={!query.trim()}>
+        <input className="field" placeholder="What do my notes say about…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search knowledge" />
+        <button type="submit" className="btn-ghost" disabled={!query.trim()}>
           Search
         </button>
       </form>
@@ -259,8 +259,8 @@ function SearchTest() {
                 <a href={r.url} target={r.kind === "library" ? "_blank" : undefined} rel="noopener noreferrer" className="text-parchment underline decoration-line underline-offset-2">
                   {r.title}
                 </a>
-                {r.heading && ` › ${r.heading}`} · {r.kind === "vault" ? "Obsidian" : "Library"}
-                {r.similarity !== null && ` · match ${Math.round(r.similarity * 100)}%`}
+                {r.heading && ` › ${r.heading}`}, {r.kind === "vault" ? "Obsidian" : "Library"}
+                {r.similarity !== null && `, match ${Math.round(r.similarity * 100)}%`}
               </p>
               <p className="mt-1 line-clamp-3 text-sm text-parchment">{r.text}</p>
             </li>

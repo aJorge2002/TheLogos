@@ -89,7 +89,7 @@ async def assign(company: Company, order: dict[str, Any]) -> Outcome:
     created = []
     for prospect_id in ids:
         company.progress(order, f"Assigning {len(created) + 1} of {len(ids)}")
-        child = company.handoff({**order, "prospect_id": prospect_id}, department, kind, {}, always=True)
+        child = company.handoff({**order, "prospect_id": prospect_id}, department, kind, {"reason": spec["change"]} if spec.get("change") else {}, always=True)
         if child:
             created.append(child["id"])
     return Outcome("done", f"Opened {len(created)} order(s) for {department.replace('_', ' ').title()}", created=created)

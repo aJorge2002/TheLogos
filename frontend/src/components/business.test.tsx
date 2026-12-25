@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BusinessToday, Prospect } from "../api/types";
 
@@ -18,6 +19,7 @@ vi.mock("../api/client", async (original) => {
   return { ...actual, api: { ...actual.api, ...mocks } };
 });
 
+import type { BusinessTab } from "../lib/route";
 import { BusinessPage } from "./Business";
 import { OPEN_PLANS_EVENT } from "./ToolCallCard";
 
@@ -74,7 +76,12 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const open = () => render(<BusinessPage initialTab="today" onClose={() => undefined} />);
+/** The page as App uses it: the tab lives outside, in the address. */
+function Page() {
+  const [tab, setTab] = useState<BusinessTab>("today");
+  return <BusinessPage tab={tab} onTab={setTab} onOpenSite={() => undefined} />;
+}
+const open = () => render(<Page />);
 
 describe("Business — Today", () => {
   it("offers to set up the daily briefing and opens Plans to review it", async () => {

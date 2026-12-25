@@ -109,7 +109,7 @@ describe("image creation in the chat", () => {
     const call = { id: "c3", name: "generate_image", arguments: { prompt: "a lighthouse at dawn", reference_image: 4, size: "banner" } };
     render(<ToolCallCard call={call} live />);
     expect(screen.getByText("Create an image")).toBeTruthy();
-    expect(screen.getByText("Creating… (about 40 s; high quality ≈ 1.5 min)")).toBeTruthy();
+    expect(screen.getByText("Creating the image…")).toBeTruthy();
     expect(screen.getByRole("img", { name: "Reference image 4" }).getAttribute("src")).toBe("/api/library/4/file");
     expect(screen.getByText("a lighthouse at dawn")).toBeTruthy();
   });

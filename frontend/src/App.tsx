@@ -1,20 +1,38 @@
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api/client";
-import type { Attachment, Conversation } from "./api/types";
+import type { Attachment, Conversation, Message } from "./api/types";
 import { ChatView } from "./components/ChatView";
 import { Composer } from "./components/Composer";
 import { ConfirmDialog } from "./components/Dialog";
 import { FileUrlContext } from "./components/files";
 import { CloseIcon, MaskIcon, MenuIcon } from "./components/icons";
 import { ModelSelector } from "./components/ModelSelector";
-import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
-import { Sidebar, type Health } from "./components/Sidebar";
+import { contextUsed } from "./components/ReplyMetrics";
+import type { Health } from "./components/RuntimePanel";
+import type { SettingsTab } from "./components/SettingsDialog";
+import { Sidebar } from "./components/Sidebar";
 import { Splash, markSplashSeen, shouldShowSplash } from "./components/Splash";
-import { BusinessPage } from "./components/Business";
-import { PlansDialog, needsAttention } from "./components/PlansDialog";
 import { OPEN_PLANS_EVENT } from "./components/ToolCallCard";
+import { ErrorBoundary, Loading, Notice, PageHeader } from "./components/ui";
 import { useChat } from "./hooks/useChat";
+import { useRuntime } from "./hooks/useRuntime";
 import { useSystem } from "./hooks/useSystem";
+import { errorText } from "./lib/format";
+import { formatRoute, useRoute, type Route } from "./lib/route";
+
+// The chat opens at once; the other workspaces load when first used.
+const Studio = lazy(() => import("./components/studio/Studio").then((m) => ({ default: m.Studio })));
+const BusinessPage = lazy(() => import("./components/Business").then((m) => ({ default: m.BusinessPage })));
+const PlansPage = lazy(() => import("./components/Plans").then((m) => ({ default: m.PlansPage })));
+const LibraryPanel = lazy(() => import("./components/LibraryPanel").then((m) => ({ default: m.LibraryPanel })));
+const SettingsDialog = lazy(() => import("./components/SettingsDialog").then((m) => ({ default: m.SettingsDialog })));
+
+/** Things The Logos can do that a blank box does not suggest. */
+const STARTERS = [
+  { text: "What is in my library?", hint: "Reads your files" },
+  { text: "Every weekday at 8:00, check my notes for open tasks and write me a short briefing.", hint: "Proposes a plan you approve" },
+  { text: "Write a Python script that finds the ten largest files in my workspace and run it.", hint: "Asks before it runs code" },
+];
 
 const MODEL_KEY = "logos.selectedModel";
 
@@ -41,33 +59,45 @@ export default function App() {
   const [deleting, setDeleting] = useState(false);
   // The app loads behind the opening sequence, so data is ready when it fades.
   const [splash, setSplash] = useState(shouldShowSplash);
-  const [plansOpen, setPlansOpen] = useState(false);
-  const [plansAttention, setPlansAttention] = useState(0);
-  const [businessOpen, setBusinessOpen] = useState(false);
-  const [businessDue, setBusinessDue] = useState(0);
+  const [route, go] = useRoute();
+  const { runtime, refresh: refreshRuntime } = useRuntime(chat.isStreaming);
 
-  // Plans waiting for a review or an approval show on the sidebar; a proposed plan in the chat
-  // opens the Plans window from its card.
+  // The address and the open chat follow each other. A new address opens its chat (leaving an incognito
+  // one); only when the open chat itself changes is the address rewritten. Writing it on any other
+  // occasion, such as the first render, would undo the address that is still being opened.
+  const { activeId, incognitoId, openConversation, newConversation } = chat;
   useEffect(() => {
-    const check = () => {
-      void api
-        .plans()
-        .then((plans) => setPlansAttention(needsAttention(plans)))
-        .catch(() => undefined);
-      void api
-        .prospects({ due: true })
-        .then((due) => setBusinessDue(due.length))
-        .catch(() => undefined);
-    };
-    check();
-    const timer = window.setInterval(check, 10000);
-    const open = () => setPlansOpen(true);
+    if (route.page !== "chat") return;
+    if (route.id !== null) {
+      if (route.id !== activeId) void openConversation(route.id);
+    } else if (activeId !== null && incognitoId === null) newConversation();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route]);
+  const open = useRef({ activeId, incognitoId });
+  useEffect(() => {
+    if (open.current.activeId === activeId && open.current.incognitoId === incognitoId) return;
+    open.current = { activeId, incognitoId };
+    if (route.page === "chat") go({ page: "chat", id: incognitoId === null ? activeId : null }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId, incognitoId]);
+
+  // A proposed plan in a chat opens Plans from its card.
+  useEffect(() => {
+    const open = () => go({ page: "plans" });
     window.addEventListener(OPEN_PLANS_EVENT, open);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener(OPEN_PLANS_EVENT, open);
-    };
-  }, []);
+    return () => window.removeEventListener(OPEN_PLANS_EVENT, open);
+  }, [go]);
+
+  // A reply loads or unloads models: show that at once rather than at the next poll.
+  useEffect(() => void refreshRuntime(), [chat.isStreaming, refreshRuntime]);
+
+  function navigate(page: Route["page"]) {
+    setDrawerOpen(false);
+    if (page === "chat") go({ page, id: incognitoId === null ? activeId : null });
+    else if (page === "studio") go({ page, project: null });
+    else if (page === "business") go({ page, tab: "floor" });
+    else go({ page });
+  }
 
   const { models, settings } = system;
   const activeModel = useMemo(
@@ -122,16 +152,15 @@ export default function App() {
         : "degraded";
 
   const disabledReason = system.backendDown
-    ? "The backend is unreachable"
+    ? "The server is not reachable"
     : !activeModel
       ? system.modelsLoading
         ? "Loading models…"
-        : "No model available — is Ollama running?"
+        : "No model available. Is Ollama running?"
       : undefined;
 
   // Files attached in one kind of chat do not exist in the other: an incognito chat's files live
   // only inside it, and it cannot use the Library's.
-  const incognitoId = chat.incognitoId;
   useEffect(() => setDraftAttachments([]), [incognitoId]);
   const fileUrl = useMemo(
     () =>
@@ -166,7 +195,7 @@ export default function App() {
               ],
         );
       } catch (e) {
-        chat.setError(e instanceof Error ? e.message : String(e));
+        chat.setError(errorText(e));
       } finally {
         setAttaching((n) => n - 1);
       }
@@ -186,6 +215,11 @@ export default function App() {
     }
   }
 
+  /** Ask the last question again, as a new message (the earlier exchange stays in the history). */
+  function retry(message: Message) {
+    if (activeModel && !chat.isStreaming) void chat.send(message.content, activeModel, message.attachments ?? []);
+  }
+
   async function confirmDelete() {
     if (!pendingDelete) return;
     setDeleting(true);
@@ -193,46 +227,45 @@ export default function App() {
       await chat.deleteConversation(pendingDelete.id);
       setPendingDelete(null);
     } catch (e) {
-      chat.setError(e instanceof Error ? e.message : String(e));
+      chat.setError(errorText(e));
       setPendingDelete(null);
     } finally {
       setDeleting(false);
     }
   }
 
+  const modelReady = !runtime || !activeModel?.local ? null : runtime.models.some((m) => m.name === activeModel.name && m.provider === activeModel.provider);
+  const lastReply = [...chat.messages].reverse().find((m) => m.role === "assistant" && m.stats);
+  const used = lastReply?.stats ? contextUsed(lastReply.stats) : null;
+  const context = used !== null && lastReply?.stats?.context_size ? { used, size: lastReply.stats.context_size } : null;
+  const transcript = chat.activeConversation?.origin === "department";
+
   const sidebar = (
     <Sidebar
+      page={route.page}
+      onNavigate={navigate}
       conversations={chat.conversations}
       listState={chat.listState}
-      activeId={chat.activeId}
+      activeId={activeId}
       streamingId={chat.streamingId}
+      runtime={runtime}
       health={health}
+      generating={chat.isStreaming ? (activeModel?.name ?? "The model") : null}
+      asking={Object.keys(chat.approvals).length > 0}
       onNew={() => {
-        setBusinessOpen(false);
-        chat.newConversation();
+        newConversation();
+        go({ page: "chat", id: null });
         setDrawerOpen(false);
         document.getElementById("composer")?.focus();
       }}
       incognito={incognitoId !== null}
       onIncognito={() => {
-        setBusinessOpen(false);
         void chat.startIncognito();
-        setDrawerOpen(false);
-        document.getElementById("composer")?.focus();
-      }}
-      onBusiness={() => {
-        setBusinessOpen(true);
+        go({ page: "chat", id: null });
         setDrawerOpen(false);
       }}
-      businessDue={businessDue}
-      onPlans={() => {
-        setPlansOpen(true);
-        setDrawerOpen(false);
-      }}
-      plansAttention={plansAttention}
       onOpen={(id) => {
-        setBusinessOpen(false);
-        void chat.openConversation(id);
+        go({ page: "chat", id });
         setDrawerOpen(false);
       }}
       onRename={chat.renameConversation}
@@ -244,6 +277,11 @@ export default function App() {
       }}
     />
   );
+  const menu = (
+    <button type="button" className="icon-btn -ml-1 md:hidden" onClick={() => setDrawerOpen(true)} aria-label="Open menu">
+      <MenuIcon size={18} />
+    </button>
+  );
 
   return (
     <FileUrlContext.Provider value={fileUrl}>
@@ -252,18 +290,10 @@ export default function App() {
 
         {drawerOpen && (
           <div className="fixed inset-0 z-40 md:hidden">
-            <div
-              className="absolute inset-0 bg-black/60"
-              onClick={() => setDrawerOpen(false)}
-            />
-            <div className="relative h-full w-72">
+            <div className="absolute inset-0 bg-black/60" onClick={() => setDrawerOpen(false)} />
+            <div className="relative h-full w-64">
               {sidebar}
-              <button
-                type="button"
-                className="icon-btn absolute top-3 -right-11 bg-ash"
-                onClick={() => setDrawerOpen(false)}
-                aria-label="Close menu"
-              >
+              <button type="button" className="icon-btn absolute top-2.5 -right-11 bg-ash" onClick={() => setDrawerOpen(false)} aria-label="Close menu">
                 <CloseIcon />
               </button>
             </div>
@@ -271,190 +301,193 @@ export default function App() {
         )}
 
         <main className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-3 sm:px-5">
-            <button
-              type="button"
-              className="icon-btn md:hidden"
-              onClick={() => setDrawerOpen(true)}
-              aria-label="Open menu"
+          {route.page === "chat" && (
+            <PageHeader
+              menu={menu}
+              title={
+                <>
+                  {incognitoId && <MaskIcon size={18} className="shrink-0 text-parchment" />}
+                  <span className="truncate">{chat.activeConversation?.title ?? "New chat"}</span>
+                </>
+              }
             >
-              <MenuIcon size={18} />
-            </button>
-            {businessOpen ? (
-              <>
-                <h2 className="min-w-0 flex-1 truncate font-serif text-base text-parchment">Business</h2>
-                <button type="button" className="btn-ghost py-1 text-sm" onClick={() => setBusinessOpen(false)}>
-                  Back to chat
-                </button>
-              </>
-            ) : (
-            <>
-            <h2 className="flex min-w-0 flex-1 items-center gap-2 truncate font-serif text-base text-parchment">
-              {incognitoId && (
-                <MaskIcon size={18} className="shrink-0 text-bronze" />
-              )}
-              {chat.activeConversation?.title ?? "New conversation"}
-            </h2>
-            <ModelSelector
-              models={models}
-              value={selectedModel}
-              onChange={setSelectedModel}
-              loading={system.modelsLoading}
-              error={system.modelsError}
-              disabled={chat.isStreaming}
-            />
-            </>
-            )}
-          </header>
-
-          {businessOpen ? (
-            <BusinessPage onClose={() => setBusinessOpen(false)} />
-          ) : (
-          <>
-
-          {incognitoId && (
-            <div
-              role="note"
-              className="border-b border-bronze/30 bg-bronze/10 px-5 py-2 text-sm text-parchment"
-            >
-              Incognito — nothing is saved. This chat, your attachments and any
-              images it makes are deleted when you leave it.
-            </div>
+              <ModelSelector
+                models={models}
+                value={selectedModel}
+                onChange={setSelectedModel}
+                loading={system.modelsLoading}
+                error={system.modelsError}
+                disabled={chat.isStreaming}
+                loaded={runtime?.models}
+              />
+            </PageHeader>
           )}
+          {route.page === "studio" && (
+            <PageHeader menu={menu} title="Web Studio">
+              {route.project !== null && (
+                <button type="button" className="btn-ghost" onClick={() => go({ page: "studio", project: null })}>
+                  New website
+                </button>
+              )}
+            </PageHeader>
+          )}
+          {route.page === "business" && <PageHeader menu={menu} title="Business" detail="Departments that work side by side and hand work to each other" />}
+          {route.page === "plans" && <PageHeader menu={menu} title="Plans" detail="Multi-step work you approve before it runs" />}
+          {route.page === "library" && <PageHeader menu={menu} title="Library" detail="Files The Logos can read and never changes" />}
 
           {system.backendDown && (
-            <div
-              role="alert"
-              className="flex items-center justify-between gap-3 border-b border-terracotta/40 bg-terracotta/10 px-5 py-2 text-sm text-terracotta"
-            >
-              <span>
-                The Logos backend is unreachable. Start it with start.ps1, then
-                retry.
-              </span>
-              <button
-                type="button"
-                className="btn-ghost py-1"
-                onClick={() => void system.refreshAll()}
+            <div className="border-b border-line p-3">
+              <Notice
+                tone="error"
+                action={
+                  <button type="button" className="btn-ghost btn-small shrink-0" onClick={() => void system.refreshAll()}>
+                    Try again
+                  </button>
+                }
               >
-                Retry
-              </button>
-            </div>
-          )}
-          {!system.backendDown && system.modelsError && (
-            <div
-              role="alert"
-              className="border-b border-amber/40 bg-amber/10 px-5 py-2 text-sm text-amber"
-            >
-              {system.modelsError}
+                The Logos server is not reachable. Start it from its desktop icon or with start.ps1.
+              </Notice>
             </div>
           )}
 
-          <ChatView
-            incognito={incognitoId !== null}
-            conversationId={chat.activeId}
-            messages={chat.messages}
-            summaries={chat.summaries}
-            loading={chat.loading}
-            live={
-              chat.streamingId !== null && chat.streamingId === chat.activeId
-            }
-            approvals={chat.approvals}
-            deciding={chat.deciding}
-            onDecide={chat.decide}
-          />
-
-          {chat.notice && (
-            <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
-              <div
-                role="status"
-                className="mb-2 flex items-start justify-between gap-3 rounded-md border border-line bg-ash px-3 py-2 text-sm text-parchment"
-              >
-                <span>{chat.notice}</span>
-                <button
-                  type="button"
-                  className="shrink-0 text-muted hover:text-ivory"
-                  onClick={() => chat.setNotice(null)}
-                  aria-label="Dismiss notice"
-                >
-                  <CloseIcon size={14} />
-                </button>
+          <ErrorBoundary resetOn={formatRoute(route)}>
+          <Suspense
+            fallback={
+              <div className="mx-auto w-full max-w-3xl p-6">
+                <Loading />
               </div>
-            </div>
-          )}
-
-          {chat.error && (
-            <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
-              <div
-                role="alert"
-                className="mb-2 flex items-start justify-between gap-3 rounded-md border border-terracotta/50 bg-terracotta/10 px-3 py-2 text-sm text-terracotta"
-              >
-                <span>{chat.error}</span>
-                <button
-                  type="button"
-                  className="shrink-0 text-terracotta/80 hover:text-terracotta"
-                  onClick={() => chat.setError(null)}
-                  aria-label="Dismiss error"
-                >
-                  <CloseIcon size={14} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          <Composer
-            value={draft}
-            onChange={setDraft}
-            onSend={handleSend}
-            onStop={chat.stop}
-            streaming={chat.isStreaming}
-            disabled={!!disabledReason}
-            disabledReason={disabledReason}
-            attachments={draftAttachments}
-            onAttach={(files) => void handleAttach(files)}
-            onRemoveAttachment={(a) =>
-              setDraftAttachments((current) =>
-                current.filter((x) => x.id !== a.id),
-              )
             }
-            attaching={attaching}
-          />
-          </>
+          >
+            {route.page === "studio" && (
+              <Studio
+                selected={route.project}
+                onSelect={(project) => go({ page: "studio", project })}
+                runtime={runtime}
+                onOpenTranscript={(id) => go({ page: "chat", id })}
+              />
+            )}
+            {route.page === "business" && (
+              <BusinessPage tab={route.tab} onTab={(tab) => go({ page: "business", tab })} onOpenSite={(project) => go({ page: "studio", project })} />
+            )}
+            {route.page === "plans" && <PlansPage onOpenConversation={(id) => go({ page: "chat", id })} />}
+            {route.page === "library" && (
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <div className="mx-auto max-w-3xl px-4 py-5 sm:px-6">
+                  <LibraryPanel />
+                </div>
+              </div>
+            )}
+          </Suspense>
+
+          {route.page === "chat" && (
+            <>
+              <ChatView
+                incognito={incognitoId !== null}
+                conversationId={activeId}
+                messages={chat.messages}
+                summaries={chat.summaries}
+                loading={chat.loading}
+                live={chat.streamingId !== null && chat.streamingId === activeId}
+                approvals={chat.approvals}
+                deciding={chat.deciding}
+                onDecide={chat.decide}
+                modelReady={modelReady}
+                onRetry={transcript ? undefined : retry}
+                start={
+                  <ul aria-label="Things to try" className="mt-5 divide-y divide-line border-y border-line">
+                    {STARTERS.map(({ text, hint }) => (
+                      <li key={text}>
+                        <button
+                          type="button"
+                          className="flex w-full items-baseline justify-between gap-4 py-2.5 text-left text-[13px] text-parchment hover:text-ivory"
+                          onClick={() => {
+                            setDraft(text);
+                            document.getElementById("composer")?.focus();
+                          }}
+                        >
+                          <span>{text}</span>
+                          <span className="shrink-0 text-xs text-muted max-sm:hidden">{hint}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                }
+              />
+              <div className="mx-auto w-full max-w-3xl space-y-2 px-4 pb-2 empty:hidden sm:px-6">
+                {!system.backendDown && system.modelsError && (
+                  <Notice
+                    tone="attention"
+                    action={
+                      <button type="button" className="btn-ghost btn-small shrink-0" onClick={() => void system.refreshAll()}>
+                        Try again
+                      </button>
+                    }
+                  >
+                    {system.modelsError}
+                  </Notice>
+                )}
+                {chat.notice && (
+                  <Notice tone="info" onDismiss={() => chat.setNotice(null)}>
+                    {chat.notice}
+                  </Notice>
+                )}
+                {chat.error && (
+                  <Notice tone="error" onDismiss={() => chat.setError(null)}>
+                    {chat.error}
+                  </Notice>
+                )}
+              </div>
+              {transcript ? (
+                <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 pb-4 text-[13px] text-muted sm:px-6">
+                  <span>This is the working record of a department. It is kept as it happened.</span>
+                  <button type="button" className="btn-ghost shrink-0" onClick={() => window.history.back()}>
+                    Back
+                  </button>
+                </div>
+              ) : (
+                <Composer
+                  value={draft}
+                  onChange={setDraft}
+                  onSend={handleSend}
+                  onStop={chat.stop}
+                  streaming={chat.isStreaming}
+                  disabled={!!disabledReason}
+                  disabledReason={disabledReason}
+                  attachments={draftAttachments}
+                  onAttach={(files) => void handleAttach(files)}
+                  onRemoveAttachment={(a) => setDraftAttachments((current) => current.filter((x) => x.id !== a.id))}
+                  attaching={attaching}
+                  context={context}
+                />
+              )}
+            </>
           )}
+          </ErrorBoundary>
         </main>
 
-        {settingsTab && (
-          <SettingsDialog
-            initialTab={settingsTab}
-            settings={settings}
-            models={models}
-            modelsError={system.modelsError}
-            status={system.status}
-            backendDown={system.backendDown}
-            activeModel={activeModel}
-            onSave={system.saveSettings}
-            onRefresh={system.refreshAll}
-            onClose={() => setSettingsTab(null)}
-          />
-        )}
+        <Suspense fallback={null}>
+          {settingsTab && (
+            <SettingsDialog
+              initialTab={settingsTab}
+              settings={settings}
+              models={models}
+              modelsError={system.modelsError}
+              status={system.status}
+              backendDown={system.backendDown}
+              activeModel={activeModel}
+              onSave={system.saveSettings}
+              onRefresh={system.refreshAll}
+              onClose={() => setSettingsTab(null)}
+            />
+          )}
+        </Suspense>
 
-
-      {plansOpen && (
-        <PlansDialog
-          onClose={() => {
-            setPlansOpen(false);
-            void api.plans().then((plans) => setPlansAttention(needsAttention(plans))).catch(() => undefined);
-          }}
-          onOpenConversation={(id) => void chat.openConversation(id)}
-        />
-      )}
-
-      {pendingDelete && (
+        {pendingDelete && (
           <ConfirmDialog
-            title="Delete conversation"
+            title="Delete chat"
             message={
               <>
-                “{pendingDelete.title}” and its {pendingDelete.message_count}{" "}
-                messages will be permanently deleted. This cannot be undone.
+                “{pendingDelete.title}” and its {pendingDelete.message_count} messages will be permanently deleted. This cannot be undone.
               </>
             }
             confirmLabel="Delete permanently"

@@ -8,9 +8,22 @@ export interface Conversation {
   title: string;
   provider: string | null;
   model: string | null;
+  /** "department": the transcript of a work order, opened from it and not listed as a chat. */
+  origin?: "chat" | "department";
   created_at: string;
   updated_at: string;
   message_count: number;
+}
+
+/** What a reply cost. Every figure is measured or reported by the provider; unknown ones are absent. */
+export interface ReplyStats {
+  duration_ms: number;
+  first_token_ms?: number;
+  load_ms?: number;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  tokens_per_second?: number;
+  context_size?: number;
 }
 
 /** An incognito chat: kept only until the user leaves it (see backend/incognito.py). */
@@ -38,6 +51,7 @@ export interface Message {
   attachments?: Attachment[] | null;
   /** Passages from the user's knowledge that the reply could cite, as [n]. */
   citations?: Citation[] | null;
+  stats?: ReplyStats | null;
   created_at: string;
 }
 
@@ -116,7 +130,27 @@ export interface ModelInfo {
   provider: string;
   provider_label: string;
   local: boolean;
-  details: Record<string, unknown>;
+  details: { size?: number; modified_at?: string; details?: { parameter_size?: string; quantization_level?: string; family?: string } };
+}
+
+/** What the computer is doing for The Logos right now (/api/runtime). */
+export interface Runtime {
+  models: { name: string; provider: string; size_bytes: number | null; gpu_bytes: number | null; context_length: number | null; expires_at: string | null }[];
+  memory: { total_bytes: number; available_bytes: number } | null;
+  machine: { cpu: string | null; gpu: string | null };
+  images: { installed: boolean; loaded: string | null; generating: boolean; device: string };
+  working: {
+    id: number;
+    department: Department;
+    department_label: string;
+    kind_label: string;
+    prospect_id: number | null;
+    prospect_name: string | null;
+    progress: string;
+    started_at: string | null;
+    stage: "reading" | "thinking" | "writing" | null;
+  }[];
+  attention: { plans: number; follow_ups: number; drafts: number; orders: number };
 }
 
 export interface ModelsResponse {
@@ -498,6 +532,51 @@ export interface CompanyFloor extends CompanyToday {
   labels: Record<Department, string>;
 }
 
+/** The phases of a website build, in order. */
+export type BuildPhase = "understand" | "brief" | "copy" | "photos" | "page" | "previews" | "publish";
+
+export interface PageCheck {
+  label: string;
+  status: "pass" | "warn" | "fail";
+  detail: string;
+}
+
+/** What a Web Studio order has finished so far (WorkOrder.result). */
+export interface BuildResult {
+  timings?: Partial<Record<BuildPhase, { started_at: string; finished_at?: string }>>;
+  understand?: { category: string; certain: boolean; notes: string[] };
+  brief?: { theme: string; theme_label?: string; accent: string; accent_from?: string; design_notes: string[]; sources: string[] };
+  copy?: SiteContent & { hero_subheadline?: string; image_prompts?: string[] };
+  /** Why each refused draft of the copy was sent back. */
+  copy_checks?: string[];
+  model?: string;
+  folder?: string;
+  photos?: Record<string, string>;
+  photos_kept?: number;
+  built?: boolean;
+  /** The version folder the site this one replaced went to. */
+  swap?: { version: string; new: string[] };
+  checks?: PageCheck[];
+}
+
+export interface SiteFiles {
+  folder: string;
+  files: { path: string; size_bytes: number; viewable: boolean }[];
+  versions: { name: string; has_page: boolean }[];
+}
+
+/** What the owner can say about a business before its website is built. */
+export interface SiteBrief {
+  name: string;
+  category?: string;
+  location?: string;
+  phone?: string;
+  email?: string;
+  brand_colors?: string;
+  personality?: string;
+  facts?: string;
+}
+
 export interface SiteContent {
   hero_headline: string;
   tagline: string;
@@ -506,6 +585,8 @@ export interface SiteContent {
   missing?: string[];
   category?: string;
   previews?: { desktop: string | null; mobile: string | null; note?: string };
+  checks?: PageCheck[];
+  accent?: string;
 }
 
 export interface Site {

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import AsyncIterator
+from typing import Any, AsyncIterator
 
 import httpx
 
@@ -119,6 +119,27 @@ class OllamaProvider:
         if not isinstance(vectors, list) or len(vectors) != len(texts):
             raise InvalidUpstreamResponse(f"Invalid embedding response from {self.label}")
         return vectors
+
+    async def loaded_models(self) -> list[dict[str, Any]]:
+        """Models in memory now, as Ollama reports them: size, the share on the GPU, context size."""
+        try:
+            async with self._client(5.0) as client:
+                response = await client.get("/api/ps")
+            found = response.json().get("models") if response.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return []
+        return [
+            {
+                "name": m["name"],
+                "provider": self.id,
+                "size_bytes": m.get("size"),
+                "gpu_bytes": m.get("size_vram"),
+                "context_length": m.get("context_length"),
+                "expires_at": m.get("expires_at"),
+            }
+            for m in found or []
+            if isinstance(m, dict) and isinstance(m.get("name"), str)
+        ]
 
     async def release(self, model: str) -> None:
         """Let Ollama unload a model now (keep_alive 0), freeing its memory for something else,

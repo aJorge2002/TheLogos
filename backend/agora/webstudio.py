@@ -2,7 +2,10 @@
 
 Phases (each is stored in the order's result as it finishes, so a restart resumes at the next):
 
-    understand → brief → copy → photos (one at a time) → build → preview → finish
+    understand → brief → copy → photos (one at a time) → build + checks → preview → publish
+
+Everything is made in a staging folder (``.staging``) and moved into place at the end, so the site
+that is live keeps working while the next version is built, and stays if that build fails.
 
 The owner gives only the business name. The design brief is automatic: the design lectures in
 the Library are searched for principles and patterns, and the trade picks a theme encoded from
@@ -17,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -31,7 +35,9 @@ from typing import Any
 import anyio
 
 from backend.agora.company import Company, DepartmentError, Outcome, today_line
-from backend.agora.sitebuilder import THEMES, accent_from_colors, choose_theme, render_site
+from backend.agora.sitebuilder import THEMES, accent_from_colors, choose_theme, on_accent, render_site
+from backend.agora.sitecheck import check_page
+from backend.mnemosyne.store import utcnow
 
 log = logging.getLogger("logos.agora.web_studio")
 
@@ -47,6 +53,10 @@ PHOTO_NEGATIVE = (
     "phone, smartphone, holding a phone, mobile phone"
 )
 SITE_FILES = ("index.html", "images", "preview.png", "preview-mobile.png", "site.json", "README.txt")
+STAGING = ".staging"
+# A revision keeps the photos unless the owner's request is about them: new ones cost most of a build.
+_ABOUT_PHOTOS = re.compile(r"\b(photos?|pictures?|images?|hero shot)\b", re.I)
+_ABOUT_COLOUR = re.compile(r"\b(colou?rs?|accent|buttons?|palette|shade)\b", re.I)
 EDGE_CANDIDATES = (
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -495,7 +505,40 @@ def customer_facts(facts: str) -> list[str]:
     return [p for p in pieces if p and not _RESEARCH_CLAUSE.search(p) and not _RESEARCH.search(p)]
 
 
-def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, design_notes: list[str], revision: str = "") -> str:
+def current_copy(content: dict[str, Any]) -> dict[str, Any]:
+    """A finished site's copy in the shape the model answers in, for a revision."""
+    prompts = content.get("image_prompts") or []
+    copy = {k: content.get(k, "") for k in (
+        "business_name", "tagline", "hero_headline", "hero_subheadline", "highlights", "local_note", "about", "area_served", "faqs",
+        "cta_primary", "cta_secondary", "seo_title", "seo_description")}
+    copy["hero_image_prompt"] = prompts[0] if prompts else ""
+    copy["services"] = [{**s, "image_prompt": prompts[i] if i < len(prompts) else ""} for i, s in enumerate(content.get("services") or [], start=1)]
+    return copy
+
+
+def make_revision_validator(validate: Any, request: str, previous: dict[str, Any]) -> Any:
+    """Checks a revision like any copy, and that it did what was asked: an answer identical to the page is
+    refused. Photo descriptions stay as they were unless the request is about photos, so photos can be kept."""
+    about_looks = bool(_ABOUT_PHOTOS.search(request) or _ABOUT_COLOUR.search(request))
+
+    def check(data: dict[str, Any]) -> dict[str, Any]:
+        content = validate(data)
+        before = current_copy(previous)
+        if not _ABOUT_PHOTOS.search(request):
+            by_title = {s["title"].lower(): s["image_prompt"] for s in before["services"]}
+            kept = [before["hero_image_prompt"], *(by_title.get(s["title"].lower()) for s in content["services"])]
+            content["image_prompts"] = [old or new for old, new in zip(kept, content["image_prompts"])]
+        words = lambda c: {k: v for k, v in current_copy(c).items() if k != "hero_image_prompt"}  # noqa: E731
+        if not about_looks and words(content) == words(previous):
+            raise ValueError(f"nothing changed: the answer is the page as it is now. Make the change the owner asked for: {request}")
+        return content
+
+    return check
+
+
+def copy_prompt(
+    prospect: dict[str, Any], category: str, theme_label: str, design_notes: list[str], revision: str = "", previous: dict[str, Any] | None = None
+) -> str:
     known = [f"Name: {prospect['name']}", f"Trade: {category}"]
     known.append(f"Location: {prospect['location']}" if prospect["location"] else "Location: unknown")
     # The personality line is research too ("Neighbors recommend its workmanship"): keep how they describe themselves.
@@ -518,7 +561,16 @@ def copy_prompt(prospect: dict[str, Any], category: str, theme_label: str, desig
     ]
     if design_notes:
         lines += ["Notes from our design lectures to apply:", *[f"- {n}" for n in design_notes], ""]
-    if revision:
+    if revision and previous:
+        lines += [
+            "The page is finished and this is a revision. This is its copy now:",
+            json.dumps(current_copy(previous), ensure_ascii=False),
+            "",
+            f"The owner asks for this change: {revision}",
+            "Make that change and nothing else: every value it does not concern stays exactly as it is above, word for word.",
+            "",
+        ]
+    elif revision:
         lines += [f"This is a revision. Fix this: {revision}", ""]
     lines += [
         "Rules:",
@@ -594,16 +646,68 @@ def site_folder(root: Path, slug: str) -> Path:
     return folder
 
 
-def archive_previous(folder: Path) -> Path | None:
-    """Move the current version into versions/<timestamp>/ before rebuilding."""
-    present = [folder / name for name in SITE_FILES if (folder / name).exists()]
-    if not present:
-        return None
-    target = folder / "versions" / datetime.now().strftime("%Y%m%d-%H%M%S")
-    target.mkdir(parents=True, exist_ok=True)
-    for path in present:
-        shutil.move(str(path), str(target / path.name))
-    return target
+MOVE_TRIES, MOVE_WAIT_S = 12, 0.5
+
+
+def _rename(source: Path, target: Path) -> None:
+    """Rename in one step, waiting for a program that has a file open (a browser, Explorer, a virus
+    scanner). Never copy-and-delete: a copy that fails halfway loses files."""
+    for attempt in range(MOVE_TRIES):
+        try:
+            os.rename(source, target)
+            return
+        except PermissionError:
+            if attempt == MOVE_TRIES - 1:
+                raise
+            time.sleep(MOVE_WAIT_S)
+
+
+def plan_swap(folder: Path, staging: Path) -> dict[str, Any]:
+    """What a swap will do, stored with the order before it starts so that an interrupted one can go on."""
+    stamp, n = datetime.now().strftime("%Y%m%d-%H%M%S"), 2
+    version = stamp
+    while (folder / "versions" / version).exists():  # two versions within a second
+        version, n = f"{stamp}-{n}", n + 1
+    return {"version": version, "new": [name for name in SITE_FILES if (staging / name).exists()]}
+
+
+def swap_in(folder: Path, staging: Path, plan: dict[str, Any]) -> Path | None:
+    """Put the staged version in place of the live one, which moves to versions/<version>/.
+
+    All or nothing: if a file stays locked, everything done so far is undone and the live site is as it
+    was. After an interruption (the computer went off), calling it again with the same plan finishes it."""
+    old = folder / "versions" / plan["version"]
+    done: list[tuple[Path, Path]] = []
+
+    def move(source: Path, target: Path) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        _rename(source, target)
+        done.append((source, target))
+
+    try:
+        for name in SITE_FILES:
+            if name in plan["new"] and not (staging / name).exists():
+                continue  # moved in before the interruption
+            if (folder / name).exists():
+                move(folder / name, old / name)
+            if name in plan["new"]:
+                move(staging / name, folder / name)
+    except OSError as exc:
+        for source, target in reversed(done):
+            _rename(target, source)
+        if old.is_dir() and not any(old.iterdir()):
+            old.rmdir()
+        raise DepartmentError(
+            f"The new version is ready but could not be put in place because a file is in use ({exc.filename}). "
+            "Close what has it open, then try again; only this last step is left."
+        ) from None
+    shutil.rmtree(staging, ignore_errors=True)
+    return old if old.is_dir() else None
+
+
+def colour_request(request: str) -> str:
+    """The colour a request asks for, without the one it wants gone ("navy instead of green" → "navy")."""
+    return re.sub(r"\b(from|instead of|rather than|not|no more|replace)\s+(the\s+)?[\w#]+", " ", request, flags=re.I) if _ABOUT_COLOUR.search(request) else ""
 
 
 def save_photo(image: Any, path: Path) -> None:
@@ -743,17 +847,43 @@ async def design_notes(company: Company) -> tuple[list[str], list[str]]:
     return notes, sources
 
 
+def _phases(company: Company, order: dict[str, Any]) -> tuple[Any, Any]:
+    """Progress the owner can follow: what each phase is doing, and when it started and finished
+    (measured, and kept with the order so the build log survives a restart)."""
+
+    def begin(key: str, text: str, **result: Any) -> None:
+        timings = {**(order["result"].get("timings") or {}), key: {"started_at": utcnow()}}
+        company.progress(order, text, timings=timings, **result)
+
+    def finish(key: str, text: str, **result: Any) -> None:
+        timings = dict(order["result"].get("timings") or {})
+        timings[key] = {**timings.get(key, {}), "finished_at": utcnow()}
+        company.progress(order, text, timings=timings, **result)
+
+    return begin, finish
+
+
 async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
     prospect = company.prospects.get(order["prospect_id"]) if order["prospect_id"] else None
     if prospect is None:
         raise DepartmentError("This order has no business to build a site for")
-    done = order["result"]
     name = prospect["name"]
-    revision = str(order["input"].get("reason") or "") if order["kind"] == "revise_site" else ""
+    begin, finish = _phases(company, order)
+    existing = company.sites.for_prospect(prospect["id"])
+    revising = order["kind"] == "revise_site"
+    revision = str(order["input"].get("reason") or "") if revising else ""
+    previous = existing["content"] if revising and existing and existing["status"] == "ready" else None
+    # Orders from before staging existed worked in the live folder; their finished files are there.
+    in_place = bool(order["result"].get("folder")) and "timings" not in order["result"]
+    if order["result"].get("photos") and not in_place and not order["result"].get("swap") and not (site_folder(company.sites_root, order["result"]["slug"]) / STAGING).is_dir():
+        # Its unfinished version was cleared away (another order for this site ran in between): the live
+        # files belong to that one, so make the photos and the page again.
+        kept = {k: v for k, v in order["result"].items() if k not in ("photos", "photos_kept", "built", "checks", "previews")}
+        order["result"] = company.orders.set(order["id"], result=kept)["result"]
 
     # 1. Understand the business.
-    if "understand" not in done:
-        company.progress(order, f"Understanding {name}")
+    if "understand" not in order["result"]:
+        begin("understand", f"Understanding {name}")
         notes: list[str] = []
         category, certain = prospect["category"], True
         if not category:
@@ -765,19 +895,22 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
                 + (f": {understood['reason']}" if understood["reason"] else ".")
             )
             company.prospects.update(prospect["id"], {"category": category}, origin="agent", note=f"Web Studio assumed the trade: {category}")
-        company.progress(order, f"Understood {name}: {category}", understand={"category": category, "certain": certain, "notes": notes})
+        finish("understand", f"Understood {name}: {category}", understand={"category": category, "certain": certain, "notes": notes})
     understand = order["result"]["understand"]
     category = understand["category"]
 
     # 2. Design brief (automatic).
     if "brief" not in order["result"]:
-        company.progress(order, "Design brief")
+        begin("brief", "Design brief")
         theme, accent, schema = choose_theme(category, name)
         own = accent_from_colors(prospect.get("brand_colors") or "", THEMES[theme])  # the business's own colours win
+        asked = accent_from_colors(colour_request(revision), THEMES[theme]) if revision else None
+        kept = (previous or {}).get("accent")  # a colour chosen in an earlier revision stays
         notes, sources = await design_notes(company)
-        company.progress(
-            order, "Design brief ready",
-            brief={"theme": theme, "accent": own or accent, "accent_from": (prospect.get("brand_colors") or "") if own else "trade",
+        finish(
+            "brief", "Design brief ready",
+            brief={"theme": theme, "theme_label": THEMES[theme].label, "accent": asked or kept or own or accent,
+                   "accent_from": "your request" if asked else (previous or {}).get("accent_from", "trade") if kept else (prospect.get("brand_colors") or "") if own else "trade",
                    "schema": schema, "design_notes": notes, "sources": sources},
         )
     brief = order["result"]["brief"]
@@ -785,18 +918,27 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
 
     # 3. Copy.
     if "copy" not in order["result"]:
-        company.progress(order, "Writing the copy")
+        begin("copy", "Writing the copy", copy_checks=[])
         allowed = f"{prospect.get('facts') or ''} {prospect.get('personality') or ''}"
+        validate = make_copy_validator(allowed, prospect["location"] or "")
+
+        def refused(attempt: int, problem: str) -> None:
+            checks = [*(order["result"].get("copy_checks") or []), problem[:900]]
+            again = f": try {attempt + 1} of {COPY_REPAIRS + 1}" if attempt <= COPY_REPAIRS else ""
+            company.progress(order, f"Rewriting the copy after a failed check{again}", copy_checks=checks)
+
         content, model = await company.ask_json(
-            order, copy_prompt(prospect, category, theme.label, brief["design_notes"], revision), make_copy_validator(allowed, prospect["location"] or ""),
+            order,
+            copy_prompt(prospect, category, theme.label, brief["design_notes"], revision, previous),
+            make_revision_validator(validate, revision, previous) if previous else validate,
             repairs=COPY_REPAIRS,
+            on_problem=refused,
         )
-        company.progress(order, "Copy written", copy=content, model=model)
+        finish("copy", "Copy written", copy=content, model=model)
     content = order["result"]["copy"]
 
-    # Where the files go (decided once; a rebuild archives the previous version first).
+    # Where the files go (decided once). A site that is live is left alone until the new version is ready.
     if "folder" not in order["result"]:
-        existing = company.sites.for_prospect(prospect["id"])
         slug = existing["slug"] if existing else slugify(name)
         n = 2
         while company.sites.slug_taken(slug, prospect["id"]):
@@ -804,66 +946,24 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
             n += 1
         folder = site_folder(company.sites_root, slug)
         folder.mkdir(parents=True, exist_ok=True)
-        archived = archive_previous(folder)
-        company.sites.save(prospect["id"], slug=slug, folder=str(folder), status="building", theme=brief["theme"], model=order["result"].get("model"), content=content)
-        company.progress(order, "Folder ready", folder=str(folder), slug=slug, archived=str(archived) if archived else None)
+        shutil.rmtree(folder / STAGING, ignore_errors=True)  # left by an order that was cancelled or failed
+        if existing is None or existing["status"] != "ready":
+            company.sites.save(prospect["id"], slug=slug, folder=str(folder), status="building", theme=brief["theme"], model=order["result"].get("model"), content=content)
+        company.progress(order, "Folder ready", folder=str(folder), slug=slug)
     folder = site_folder(company.sites_root, order["result"]["slug"])
+    staging = folder / STAGING
 
     # 4. Photos, one at a time (each one is kept as soon as it is saved).
     engine = company.app.state.images
     photos: dict[str, str] = dict(order["result"].get("photos") or {})
-    if engine is not None and getattr(engine, "installed", False):
-        from backend.poiesis.engine import GenerationStopped, ImageRequest
-
-        released = False
-        for i, slot in enumerate(PHOTO_SLOTS):
-            if slot in photos and (folder / photos[slot]).is_file():
-                continue
-            if not released:
-                # The chat model and the image model share the graphics memory (seen live:
-                # CL_OUT_OF_RESOURCES with the copywriter's model still loaded).
-                await company.release_model(order["department"])
-                released = True
-            company.progress(order, f"Photos {i + 1} of {len(PHOTO_SLOTS)}")
-            # Seen live: "Roofing & handyman: paver replacement" put the pavers and a bathroom sink on a roof.
-            subject = category if slot == "hero" else content["services"][i - 1]["title"].lower()
-            # Seen live: "a photograph for a website" makes the model paint a web page with fake text.
-            # Seen live: "taken on a phone" put a phone in every worker's hand.
-            # Seen live: "Spa with visible jets and filters" became a man bathing in the spa. This model ignores
-            # negative prompts, so the prompt itself says who is in the picture and what they are doing.
-            prompt = (f"Candid documentary photo of a real job, {subject}. A tradesperson in work clothes, using tools, does the work. "
-                      f"{content['image_prompts'][i]}. Nobody swimming, bathing or relaxing. Ordinary daylight, unposed, true-to-life colours")
-            request = ImageRequest(prompt=prompt, negative_prompt=PHOTO_NEGATIVE, size="banner" if slot == "hero" else "landscape", quality="standard")
-            failure = None
-            try:
-                generated = await engine.generate(request)
-            except GenerationStopped:
-                raise
-            except Exception as exc:
-                failure = str(exc)
-            if failure is not None:
-                # Once more, with the graphics memory freed. Outside the except block: the live traceback
-                # holds the failed run's pipelines, and the memory cannot be freed while it exists (seen live:
-                # CL_OUT_OF_RESOURCES on every retry).
-                log.warning("Photo %d failed (%s); freeing graphics memory and trying again", i + 1, failure)
-                if hasattr(engine, "unload"):
-                    await anyio.to_thread.run_sync(engine.unload)
-                await company.release_model(order["department"])
-                try:
-                    generated = await engine.generate(request)
-                except GenerationStopped:
-                    raise
-                except Exception as exc:
-                    raise DepartmentError(f"Photo {i + 1} could not be made: {exc}") from None
-            relative = f"images/{slot}.jpg"
-            await anyio.to_thread.run_sync(save_photo, generated.image, folder / relative)
-            photos[slot] = relative
-            company.progress(order, f"Photos {i + 1} of {len(PHOTO_SLOTS)} done", photos=photos)
-        photo_note = None
-    else:
+    photo_note = None
+    ready = engine if engine is not None and getattr(engine, "installed", False) else None
+    if "built" not in order["result"] and (ready is not None or previous):  # a revision keeps its photos without an image model
+        await _make_photos(company, order, content, category, ready, folder, staging, photos, previous, in_place, begin, finish)
+    if not photos:
         photo_note = "No image model is installed, so the site has no photos yet."
 
-    # 5. Build.
+    # 5. Build the page, and check it.
     missing = []
     if not prospect["phone"]:
         missing.append("phone number")
@@ -874,25 +974,31 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
     if photo_note:
         missing.append("photos")
     if "built" not in order["result"]:
-        company.progress(order, "Building the page")
+        begin("page", "Building the page")
+        staging.mkdir(parents=True, exist_ok=True)
         profile = company.profile()
         credit = f"Site by {profile['agency_name']}" if profile["agency_name"] else ""
         facts = {"name": name, "location": prospect["location"], "phone": prospect["phone"], "email": prospect["email"]}
         page = render_site(
             content, facts, theme_key=brief["theme"], accent=brief["accent"], schema_type=brief["schema"], images=photos, credit=credit, trade=category
         )
-        (folder / "index.html").write_text(page, encoding="utf-8")
+        (staging / "index.html").write_text(page, encoding="utf-8")
         company.audit(order, "write_site", {"folder": str(folder), "file": "index.html"}, result=f"{len(page):,} characters")
-        company.progress(order, "Page built", built=True)
+        checks = check_page(page, staging, accent=brief["accent"], ink=on_accent(theme), facts=facts)
+        failed = [c for c in checks if c["status"] == "fail"]
+        if failed:  # the owner sees them with the site; the log helps fix the page builder
+            log.warning("Site for %s has failed checks: %s", name, "; ".join(f"{c['label']}: {c['detail']}" for c in failed))
+        finish("page", "Page built and checked", built=True, checks=checks)
+    checks = order["result"].get("checks") or []
 
     # 6. Preview.
     if "previews" not in order["result"]:
-        company.progress(order, "Taking preview screenshots")
-        previews = await company.take_previews(folder)
-        company.progress(order, "Previews taken", previews=previews)
+        begin("previews", "Taking preview screenshots")
+        previews = await company.take_previews(staging if staging.is_dir() else folder)
+        finish("previews", "Previews taken", previews=previews)
     previews = order["result"]["previews"]
 
-    # 7. Save the record of what was made.
+    # 7. Save the record of what was made, and put the new version in place of the old one.
     notes = list(understand["notes"]) + ([photo_note] if photo_note else []) + ([previews["note"]] if previews.get("note") else [])
     if revision:
         notes.append(f"Revised: {revision}")
@@ -906,17 +1012,28 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
         "image_prompts": content["image_prompts"],
         "photos": photos,
         "assumptions": notes,
+        "checks": checks,
         "from_the_owner": {k: prospect.get(k) or "" for k in ("brand_colors", "personality", "facts")},
         "accent_from": brief.get("accent_from", "trade"),
         "missing": missing,
         "design_sources": brief["sources"],
         "created": datetime.now().astimezone().isoformat(timespec="seconds"),
     }
-    (folder / "site.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
-    (folder / "README.txt").write_text(
-        README.format(name=name, date=datetime.now().date().isoformat(), missing="\n".join(f"- {m}" for m in missing) or "- nothing"),
-        encoding="utf-8",
-    )
+    target = staging if staging.is_dir() else folder
+    if target is staging:
+        begin("publish", "Putting the new version in place")
+    if staging.is_dir() or in_place:
+        (target / "site.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+        (target / "README.txt").write_text(
+            README.format(name=name, date=datetime.now().date().isoformat(), missing="\n".join(f"- {m}" for m in missing) or "- nothing"),
+            encoding="utf-8",
+        )
+    if target is staging:
+        with anyio.CancelScope(shield=True):  # it finishes or is undone, but never stops halfway
+            plan = order["result"].get("swap") or plan_swap(folder, staging)
+            company.progress(order, "Putting the new version in place", swap=plan)
+            await anyio.to_thread.run_sync(swap_in, folder, staging, plan)
+        finish("publish", "In place")
     site = company.sites.save(
         prospect["id"],
         slug=order["result"]["slug"],
@@ -924,7 +1041,8 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
         status="ready",
         theme=brief["theme"],
         model=order["result"].get("model"),
-        content={**content, "notes": notes, "missing": missing, "photos": photos, "previews": previews, "category": category},
+        content={**content, "notes": notes, "missing": missing, "photos": photos, "previews": previews, "category": category,
+                 "checks": checks, "accent": brief["accent"], "accent_from": brief.get("accent_from", "trade")},
     )
 
     # 8. Finish: the prospect moves to "Site built" (only forward), then Outreach takes over.
@@ -941,5 +1059,90 @@ async def build_site(company: Company, order: dict[str, Any]) -> Outcome:
         "services": [s["title"] for s in content["services"]],
         "missing": missing,
     }
-    company.handoff(order, "outreach", "draft_email", handoff)
+    # A change the owner asked for does not need a second email when one is already written.
+    written = any(d["prospect_id"] == prospect["id"] and d["status"] != "discarded" for d in company.drafts.list())
+    if not (previous and written):
+        company.handoff(order, "outreach", "draft_email", handoff)
     return Outcome("done", f"Site ready: {folder.name}", site_id=site["id"], handoff=handoff)
+
+
+def _kept_photo(slot: str, index: int, content: dict[str, Any], previous: dict[str, Any] | None, folder: Path) -> Path | None:
+    """In a revision: the live site's photo for the same description, if there is one."""
+    if not previous:
+        return None
+    if slot == "hero":
+        candidates = [0]
+    else:
+        candidates = range(1, len(PHOTO_SLOTS))
+    prompts, photos = previous.get("image_prompts") or [], previous.get("photos") or {}
+    for j in candidates:
+        path = photos.get(PHOTO_SLOTS[j])
+        if path and j < len(prompts) and prompts[j] == content["image_prompts"][index] and (folder / path).is_file():
+            return folder / path
+    return None
+
+
+async def _make_photos(
+    company: Company, order: dict[str, Any], content: dict[str, Any], category: str, engine: Any, folder: Path, staging: Path,
+    photos: dict[str, str], previous: dict[str, Any] | None, in_place: bool, begin: Any, finish: Any,
+) -> None:
+    from backend.poiesis.engine import GenerationStopped, ImageRequest
+
+    total, released, kept = len(PHOTO_SLOTS), False, 0
+    begin("photos", f"Photos 1 of {total}")
+    for i, slot in enumerate(PHOTO_SLOTS):
+        relative = f"images/{slot}.jpg"
+        target = staging / relative
+        if slot in photos and target.is_file():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Kept from the live site (a revision), or made by this order before staging existed.
+        reuse = _kept_photo(slot, i, content, previous, folder) or (folder / photos[slot] if in_place and slot in photos else None)
+        if reuse is not None and reuse.is_file():
+            await anyio.to_thread.run_sync(shutil.copyfile, reuse, target)
+            photos[slot] = relative
+            kept += 1
+            company.progress(order, f"Photos {i + 1} of {total} kept", photos=photos, photos_kept=kept)
+            continue
+        if engine is None:
+            continue
+        if not released:
+            # The chat model and the image model share the graphics memory (seen live:
+            # CL_OUT_OF_RESOURCES with the copywriter's model still loaded).
+            await company.release_model(order["department"])
+            released = True
+        company.progress(order, f"Photos {i + 1} of {total}")
+        # Seen live: "Roofing & handyman: paver replacement" put the pavers and a bathroom sink on a roof.
+        subject = category if slot == "hero" else content["services"][i - 1]["title"].lower()
+        # Seen live: "a photograph for a website" makes the model paint a web page with fake text.
+        # Seen live: "taken on a phone" put a phone in every worker's hand.
+        # Seen live: "Spa with visible jets and filters" became a man bathing in the spa. This model ignores
+        # negative prompts, so the prompt itself says who is in the picture and what they are doing.
+        prompt = (f"Candid documentary photo of a real job, {subject}. A tradesperson in work clothes, using tools, does the work. "
+                  f"{content['image_prompts'][i]}. Nobody swimming, bathing or relaxing. Ordinary daylight, unposed, true-to-life colours")
+        request = ImageRequest(prompt=prompt, negative_prompt=PHOTO_NEGATIVE, size="banner" if slot == "hero" else "landscape", quality="standard")
+        failure = None
+        try:
+            generated = await engine.generate(request)
+        except GenerationStopped:
+            raise
+        except Exception as exc:
+            failure = str(exc)
+        if failure is not None:
+            # Once more, with the graphics memory freed. Outside the except block: the live traceback
+            # holds the failed run's pipelines, and the memory cannot be freed while it exists (seen live:
+            # CL_OUT_OF_RESOURCES on every retry).
+            log.warning("Photo %d failed (%s); freeing graphics memory and trying again", i + 1, failure)
+            if hasattr(engine, "unload"):
+                await anyio.to_thread.run_sync(engine.unload)
+            await company.release_model(order["department"])
+            try:
+                generated = await engine.generate(request)
+            except GenerationStopped:
+                raise
+            except Exception as exc:
+                raise DepartmentError(f"Photo {i + 1} could not be made: {exc}") from None
+        await anyio.to_thread.run_sync(save_photo, generated.image, target)
+        photos[slot] = relative
+        company.progress(order, f"Photos {i + 1} of {total} done", photos=photos)
+    finish("photos", "Photos ready", photos=photos)

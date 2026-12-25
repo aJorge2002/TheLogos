@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 
-from backend import __version__
+from backend import __version__, hardware
 from backend.api.deps import get_registry, get_store
 from backend.mnemosyne import Mnemosyne
 from backend.nous import ModelInfo, Provider, ProviderError, ProviderRegistry
@@ -114,6 +114,38 @@ async def status(
         "storage": storage,
         "images": request.app.state.images.status(),
         "settings": settings.model_dump(),
+    }
+
+
+@router.get("/runtime")
+async def runtime(request: Request, registry: ProviderRegistry = Depends(get_registry)) -> dict[str, Any]:
+    """What the computer is doing for The Logos right now, cheap enough to poll: models in memory,
+    free memory, images being made, departments at work, and how many things wait for the owner."""
+    state = request.app.state
+    readers = [p.loaded_models() for p in registry.all() if hasattr(p, "loaded_models")]
+    loaded = [m for found in await asyncio.gather(*readers) for m in found]
+    loaded.sort(key=lambda m: m["size_bytes"] or 0, reverse=True)  # the chat model before the small embedding model
+    images = state.images.status()
+    company = state.company.status()
+    return {
+        "models": loaded,
+        "memory": hardware.memory(),
+        "machine": hardware.machine(),
+        "images": {key: images.get(key) for key in ("installed", "loaded", "generating", "device")},
+        "working": [
+            {
+                **{key: d["working_on"][key] for key in ("id", "department", "department_label", "kind_label", "prospect_id", "prospect_name", "progress", "started_at")},
+                "stage": state.company.stage[d["key"]],  # reading | thinking | writing, while its model answers
+            }
+            for d in company["departments"]
+            if d["working_on"]
+        ],
+        "attention": {
+            "plans": sum(p["status"] in ("proposed", "waiting") for p in state.plans.list()),
+            "follow_ups": len(state.prospects.list(due=True)),
+            "drafts": company["drafts_waiting"],
+            "orders": len([o for o in company["waiting_owner"] if o["department"] != "outreach"]),
+        },
     }
 
 

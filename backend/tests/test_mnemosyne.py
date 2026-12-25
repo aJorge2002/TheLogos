@@ -5,6 +5,7 @@ import sqlite3
 import pytest
 
 from backend.mnemosyne import Mnemosyne
+from backend.mnemosyne.store import SCHEMA_VERSION
 
 
 @pytest.fixture
@@ -204,10 +205,12 @@ def test_migration_v9_to_v10(db_path):
     Mnemosyne(db_path)
     conn = sqlite3.connect(db_path)
     conn.execute("DROP TABLE context_summaries")
+    conn.execute("ALTER TABLE messages DROP COLUMN stats")
+    conn.execute("ALTER TABLE conversations DROP COLUMN origin")
     conn.execute("PRAGMA user_version = 9")
     conn.commit()
     conn.close()
     store = Mnemosyne(db_path)
-    assert store.stats()["schema_version"] == 10
+    assert store.stats()["schema_version"] == SCHEMA_VERSION
     conv = store.create_conversation()
     assert store.add_summary(conv["id"], through_message_id=1, content="s", folded_count=1, provider=None, model=None)

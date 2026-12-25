@@ -33,6 +33,8 @@ export function useChat() {
   const [activeId, setActiveId] = useState<number | null>(null);
   const [messages, setMessages] = useState<MessageMap>({});
   const [summaries, setSummaries] = useState<Record<number, Summary[]>>({});
+  // The open conversation when it is not in the list: a department's transcript.
+  const [opened, setOpened] = useState<Conversation | null>(null);
   const [loadingId, setLoadingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -116,6 +118,7 @@ export function useChat() {
       const detail = await api.conversation(id);
       setMessages((prev) => ({ ...prev, [id]: detail.messages }));
       setSummaries((prev) => ({ ...prev, [id]: detail.summaries ?? [] }));
+      setOpened(detail);
     } catch (e) {
       setError(errorText(e));
       if (e instanceof ApiError && e.status === 404) {
@@ -361,7 +364,7 @@ export function useChat() {
     activeConversation:
       incognito && incognito.conversation.id === activeId
         ? incognito.conversation
-        : (conversations.find((c) => c.id === activeId) ?? null),
+        : (conversations.find((c) => c.id === activeId) ?? (opened?.id === activeId ? opened : null)),
     /** The open incognito chat's id, or null. */
     incognitoId: incognito && incognito.conversation.id === activeId ? incognito.id : null,
     startIncognito,

@@ -1,7 +1,8 @@
-import { Children, isValidElement, memo, useState, type ReactNode } from "react";
+import { Children, isValidElement, memo, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { copyText } from "../lib/format";
+import { highlight } from "../lib/highlight";
 import { CheckIcon, CopyIcon } from "./icons";
 
 function textOf(node: ReactNode): string {
@@ -32,14 +33,17 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
 }
 
 export function CodeBlock({ code, language }: { code: string; language?: string }) {
+  const tokens = useMemo(() => highlight(code, language), [code, language]);
   return (
-    <div className="not-prose my-3 overflow-hidden rounded-md border border-line bg-[#0b0b0b]">
-      <div className="flex items-center justify-between border-b border-line bg-charcoal/60 px-3 py-1">
-        <span className="font-mono text-xs text-muted">{language ?? "text"}</span>
+    <div className="not-prose my-3 overflow-hidden rounded-lg border border-line bg-ash">
+      <div className="flex items-center justify-between border-b border-line py-1 pr-1.5 pl-3">
+        <span className="text-xs text-muted">{language ?? "text"}</span>
         <CopyButton text={code} label="Copy code" />
       </div>
-      <pre className="overflow-x-auto p-3 text-[0.85rem] leading-relaxed">
-        <code className="font-mono text-parchment">{code}</code>
+      <pre className="overflow-x-auto px-3 py-2.5 text-[13px] leading-relaxed">
+        <code className="font-mono text-ivory/90">
+          {tokens.map((t, i) => (t.kind ? <span key={i} className={`tok-${t.kind}`}>{t.text}</span> : t.text))}
+        </code>
       </pre>
     </div>
   );

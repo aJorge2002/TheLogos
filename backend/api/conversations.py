@@ -25,7 +25,8 @@ def _require(store: Mnemosyne, conversation_id: int) -> dict:
 
 @router.get("", response_model=list[ConversationOut])
 async def list_conversations(store: Mnemosyne = Depends(get_store)) -> list[dict]:
-    return store.list_conversations()
+    """Chats only. A department's transcript is opened from its work order."""
+    return store.list_conversations("chat")
 
 
 @router.post("", response_model=ConversationOut, status_code=201)

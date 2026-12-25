@@ -9,8 +9,6 @@ const mocks = vi.hoisted(() => ({
   decideApproval: vi.fn(),
   sites: vi.fn(),
   workOrders: vi.fn(),
-  buildSite: vi.fn(),
-  rebuildSite: vi.fn(),
   openSiteFolder: vi.fn(),
   drafts: vi.fn(),
   editDraft: vi.fn(),
@@ -29,7 +27,7 @@ vi.mock("../api/client", async (original) => {
 });
 
 import { BusinessPage } from "./Business";
-import { CompanySettings, Floor, Outreach, WebStudio } from "./Company";
+import { CompanySettings, Floor, Outreach, countsText } from "./Company";
 
 const counts = { queued: 0, running: 0, waiting_owner: 0, done: 0, failed: 0, cancelled: 0 };
 
@@ -139,19 +137,22 @@ describe("Floor", () => {
     const failed = order({ id: 3, prospect_name: "Northside HVAC", status: "failed", error: "Photo 3 could not be made", progress: "" });
     const working = order({ id: 4, prospect_name: "Bright Spark" });
     mocks.companyFloor.mockResolvedValue(floor([parent, child, failed, working]));
-    const onOpenTab = vi.fn();
-    render(<Floor onOpenTab={onOpenTab} />);
+    const onOpenOutreach = vi.fn();
+    const onOpenSite = vi.fn();
+    render(<Floor onOpenOutreach={onOpenOutreach} onOpenSite={onOpenSite} />);
 
     for (const name of ["Director", "Sales", "Web Studio", "Outreach"]) expect(await screen.findByRole("region", { name })).toBeTruthy();
-    expect(screen.getByText("Web Studio · Bright Spark · Photos 2 of 4")).toBeTruthy();
-    expect(screen.getByText("← from Web Studio")).toBeTruthy();
-    expect(screen.getByText("→ Outreach")).toBeTruthy();
+    expect(screen.getByText("Photos 2 of 4")).toBeTruthy();
+    expect(screen.getByText("From Web Studio")).toBeTruthy();
+    expect(screen.getByText("Handed to Outreach")).toBeTruthy();
     expect(screen.getByText("Photo 3 could not be made")).toBeTruthy();
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Retry" })));
     expect(mocks.orderAction).toHaveBeenCalledWith(3, "retry");
     fireEvent.click(screen.getAllByRole("button", { name: "Review draft" })[0]);
-    expect(onOpenTab).toHaveBeenCalledWith("outreach");
+    expect(onOpenOutreach).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "See website" }));
+    expect(onOpenSite).toHaveBeenCalledWith(7);
   });
 
   it("answers a department's approval from the card", async () => {
@@ -160,34 +161,16 @@ describe("Floor", () => {
       { id: "a1", tool: "update_prospect", arguments: {}, risk: "write", reason: "Asks first", tool_call_id: "c", conversation_id: 3, kind: "rule", created_at: "", expires_at: "" },
     ]);
     mocks.decideApproval.mockResolvedValue({});
-    render(<Floor onOpenTab={vi.fn()} />);
+    render(<Floor onOpenOutreach={vi.fn()} onOpenSite={vi.fn()} />);
     const request = await screen.findByRole("group", { name: "Approval request" });
     await act(async () => fireEvent.click(within(request).getByRole("button", { name: "Approve" })));
     expect(mocks.decideApproval).toHaveBeenCalledWith("a1", true);
   });
 });
 
-describe("Web Studio", () => {
-  it("builds from business names, one per line", async () => {
-    mocks.buildSite.mockResolvedValue(order({}));
-    render(<WebStudio />);
-    fireEvent.change(screen.getByLabelText("Business name"), { target: { value: "Crumb & Co\nNorthside HVAC\n" } });
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Build" })));
-    expect(mocks.buildSite.mock.calls.map((c) => c[0])).toEqual(["Crumb & Co", "Northside HVAC"]);
-    expect(screen.getByRole("status").textContent).toContain("2 sites");
-  });
-
-  it("shows finished sites with their preview, assumptions and what is missing", async () => {
-    mocks.rebuildSite.mockResolvedValue(order({}));
-    render(<WebStudio />);
-    const card = await screen.findByRole("article", { name: "Crumb & Co" });
-    expect(within(card).getByRole("img").getAttribute("src")).toContain("/api/company/sites/4/site/preview.png");
-    expect(within(card).getByRole("link", { name: "Open site" }).getAttribute("href")).toBe("/api/company/sites/4/site/index.html");
-    expect(within(card).getByText("Assumed 'bakery' from the name.")).toBeTruthy();
-    expect(within(card).getByText("Missing: phone number")).toBeTruthy();
-    await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Rebuild" })));
-    expect(mocks.rebuildSite).toHaveBeenCalledWith(4);
-  });
+it("names only the counts that matter on a department", () => {
+  expect(countsText({ ...counts, running: 1, done: 3 })).toBe("1 working, 3 done today");
+  expect(countsText(counts)).toBe("Idle");
 });
 
 describe("Outreach", () => {
@@ -252,7 +235,7 @@ describe("Settings and Prospects", () => {
     mocks.prospects.mockResolvedValue([]);
     mocks.importProspects.mockResolvedValue({ added: 2, skipped: 0, errors: [], columns: {}, ids: [11, 12] });
     mocks.assignWork.mockResolvedValue([order({}), order({ id: 2 })]);
-    render(<BusinessPage onClose={vi.fn()} initialTab="prospects" />);
+    render(<BusinessPage tab="prospects" onTab={vi.fn()} onOpenSite={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "Paste a list" }));
     const table = ["| Company | Area | Phone |", "|---|---|---|", "| Southern Air | Loxahatchee | 561-743-3480 |"].join("\n");
     fireEvent.change(screen.getByLabelText("Paste a list of businesses"), { target: { value: table } });
@@ -267,7 +250,7 @@ describe("Settings and Prospects", () => {
       { id: 7, name: "Crumb & Co", category: "", location: "", contact: "", email: "", phone: "", website: "", stage: "found", next_action: "", follow_up_on: null, notes: "", source: "", created_at: "", updated_at: "", has_website: false, due: false },
     ]);
     mocks.assignWork.mockResolvedValue([order({})]);
-    render(<BusinessPage onClose={vi.fn()} initialTab="prospects" />);
+    render(<BusinessPage tab="prospects" onTab={vi.fn()} onOpenSite={vi.fn()} />);
     fireEvent.click(await screen.findByLabelText("Select Crumb & Co"));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Build sites" })));
     expect(mocks.assignWork).toHaveBeenCalledWith("web_studio", "build_site", [7]);

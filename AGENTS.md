@@ -14,13 +14,13 @@ Guidance for anyone (human or AI agent) working on The Logos.
   - `agora/` business: prospects and customers (`prospects.py`), business tools and the daily briefing (`tools.py`);
     the company — work orders, sites, drafts, agency profile (`orders.py`), department workers and handoffs
     (`company.py`), Sales and Director (`departments.py`), Web Studio (`webstudio.py`, page themes in
-    `sitebuilder.py`), Outreach (`outreach.py`)
+    `sitebuilder.py`, checks on the finished page in `sitecheck.py`), Outreach (`outreach.py`)
   - `poiesis/` making things: image engine (OpenVINO GenAI), generate_image, brand kit, compose_marketing
   - `api/` HTTP routers (system, conversations, chat, incognito, praxis, library, brand, knowledge, plans, business, company, phone) · `security.py` cross-origin guard
   - `incognito.py` incognito chats: a throwaway database/Library/workspace per chat, content-free audit
   - `tests/` pytest suite
 - `frontend/` — React + TypeScript + Vite + Tailwind CSS. Built to `frontend/dist`, which the backend serves.
-- `docs/` — architecture, roadmap, progress, decisions.
+- `docs/` — user guide, architecture, roadmap, progress, decisions, demo script.
 - `start.ps1` / `start.cmd` — Windows launcher. `test.ps1` — full test suite.
 
 ## Rules
@@ -40,6 +40,11 @@ Guidance for anyone (human or AI agent) working on The Logos.
 - Every prompt is fitted to the context size it runs at (`nous/context.py`): older tool results are
   shortened, then older messages are folded into a stored summary (`nous/compaction.py`, table
   `context_summaries`). Stored messages are never changed by this.
+- Numbers shown to the user are measured or reported by the provider (`nous/metrics.py`), never estimated;
+  an unknown one is left out.
+- Interface: use the tokens in `frontend/src/index.css` and the parts in `components/ui.tsx`. A colour
+  means a state (bronze working, amber waiting for the user, green finished, red failed), nothing else.
+- Web Studio writes only to a site's `.staging` folder until the new version is finished.
 - Destructive operations (e.g. deleting a conversation) require explicit user confirmation in the UI.
 - Every model action goes through Praxis (registry → policy → approval → run → audit). Never add a
   tool that bypasses it; safeguards (`praxis/safeguards.py`) must keep asking even when a tool is allowed.

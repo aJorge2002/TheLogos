@@ -10,7 +10,7 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const MODE_LABEL: Record<ToolMode, string> = { allow: "Allow", ask: "Ask first", deny: "Never" };
 const RISK_DEFAULT: Record<string, ToolMode> = { read: "allow", write: "ask", execute: "ask", network: "ask" };
 
-/** Settings → Permissions: whether tools are on, which folders, and each tool's mode. */
+/** Settings → Tool permissions: whether tools are on, which folders, and each tool's mode. */
 export function PermissionsPanel() {
   const [permissions, setPermissions] = useState<Permissions | null>(null);
   const [tools, setTools] = useState<ToolInfo[]>([]);
@@ -64,7 +64,7 @@ export function PermissionsPanel() {
       <label className="flex items-start gap-3">
         <input
           type="checkbox"
-          className="mt-1 accent-[#B49B6A]"
+          className="mt-1 accent-parchment"
           checked={permissions.tools_enabled}
           disabled={saving}
           onChange={(e) => void save({ tools_enabled: e.target.checked })}
@@ -78,14 +78,14 @@ export function PermissionsPanel() {
       </label>
 
       <section className="space-y-2">
-        <h3 className="smallcaps text-sm text-bronze">Allowed folders</h3>
+        <h3 className="section-title">Allowed folders</h3>
         <p className="text-xs text-muted">
           File tools can only see inside these folders. Secrets (.env, keys), version control and databases stay
           hidden even here.
         </p>
         {permissions.roots.length === 0 ? (
           <p className="rounded-md border border-dashed border-line px-3 py-2 text-sm text-muted">
-            No folders yet — file tools are switched off until you add one.
+            No folders yet. File tools are switched off until you add one.
           </p>
         ) : (
           <ul className="space-y-1">
@@ -120,7 +120,7 @@ export function PermissionsPanel() {
       </section>
 
       <section className="space-y-2">
-        <h3 className="smallcaps text-sm text-bronze">Tools</h3>
+        <h3 className="section-title">Tools</h3>
         <ul className="divide-y divide-line/60 rounded-md border border-line">
           {tools.map((tool) => {
             const overridden = tool.name in permissions.tool_modes;
@@ -137,7 +137,7 @@ export function PermissionsPanel() {
                   <p className="text-xs text-muted">{tool.description}</p>
                 </div>
                 <select
-                  className="rounded-md border border-line bg-ash px-2 py-1 text-xs text-parchment focus:border-bronze focus:outline-none"
+                  className="rounded-md border border-line bg-ash px-2 py-1 text-xs text-parchment focus:border-parchment focus:outline-none"
                   value={overridden ? tool.mode : "default"}
                   disabled={saving}
                   aria-label={`Permission for ${tool.name}`}
@@ -160,11 +160,11 @@ export function PermissionsPanel() {
           })}
         </ul>
         <div className="space-y-1 rounded-md border border-line bg-obsidian/60 px-3 py-2 text-xs text-muted">
-          <p className="text-parchment">Safeguards — these always ask, even for tools set to Allow:</p>
+          <p className="text-parchment">Safeguards: these always ask, even for tools set to Allow:</p>
           <ul className="list-disc space-y-0.5 pl-4">
             <li>Deleting, moving or overwriting files; disks, the registry, shutting down, stopping programs.</li>
             <li>Network access, starting other programs or shells, and hidden or generated code.</li>
-            <li>Anything beyond reading after the model has read a file — its contents could be steering it.</li>
+            <li>Anything beyond reading after the model has read a file, because its contents could be steering it.</li>
           </ul>
           <p>Safeguards catch the usual ways of doing these things; they are a tripwire, not a sandbox.</p>
         </div>
@@ -184,7 +184,7 @@ export function PermissionsPanel() {
               <>
                 <code className="font-mono">{confirmAllow.name}</code> will run code the model writes on this computer,
                 with your permissions, without showing it to you first. There is no sandbox. The safeguards still stop
-                deleting, overwriting, network access and other risky actions for your approval — but they recognise
+                deleting, overwriting, network access and other risky actions for your approval, but they recognise
                 the usual ways of doing those things, not every way. Every run is recorded under Activity.
               </>
             ) : (
@@ -232,7 +232,7 @@ function describeDecision(entry: AuditEntry): string {
   return `${entry.decision[0].toUpperCase()}${entry.decision.slice(1)} ${by}`;
 }
 
-/** Settings → Activity: the audit log of every tool action, newest first. */
+/** Settings → Tool activity: the audit log of every tool action, newest first. */
 export function ActivityPanel() {
   const [entries, setEntries] = useState<AuditEntry[] | null>(null);
   const [more, setMore] = useState(false);
@@ -284,7 +284,7 @@ export function ActivityPanel() {
                 <div className="mt-0.5 font-mono text-xs break-all text-parchment/80">
                   {Object.entries(entry.arguments)
                     .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
-                    .join(" · ")}
+                    .join(", ")}
                 </div>
               )}
               {(entry.error || entry.result_size !== null) && (

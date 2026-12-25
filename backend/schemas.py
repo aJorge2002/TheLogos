@@ -70,6 +70,7 @@ class ConversationOut(BaseModel):
     title: str
     provider: str | None
     model: str | None
+    origin: Literal["chat", "department"] = "chat"  # department: a work order's transcript
     created_at: str
     updated_at: str
     message_count: int
@@ -90,6 +91,7 @@ class MessageOut(BaseModel):
     tool_name: str | None = None
     attachments: list[dict[str, Any]] | None = None
     citations: list[dict[str, Any]] | None = None
+    stats: dict[str, Any] | None = None  # what the reply cost (backend/nous/metrics.py)
     created_at: str
 
 
@@ -283,7 +285,20 @@ Department = Literal["director", "sales", "web_studio", "outreach"]
 
 
 class BuildIn(BaseModel):
+    """A website brief: only the name is required; what is given here is kept on the business."""
+
     name: str = Field(..., min_length=1, max_length=200)
+    category: str | None = Field(None, max_length=100)
+    location: str | None = Field(None, max_length=300)
+    phone: str | None = Field(None, max_length=60)
+    email: str | None = Field(None, max_length=200)
+    brand_colors: str | None = Field(None, max_length=200)
+    personality: str | None = Field(None, max_length=500)
+    facts: str | None = Field(None, max_length=2000)
+
+
+class ReviseIn(BaseModel):
+    request: str = Field(..., min_length=3, max_length=1000)
 
 
 class AssignIn(BaseModel):

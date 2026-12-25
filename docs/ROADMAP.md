@@ -39,11 +39,11 @@ Obsidian vault path and write access, web access. (Code execution: decided — A
 
 ## V1.x — Hardening and polish (candidates)
 
-- Regenerate / edit-and-resend a message
-- Search conversation history
+- Edit-and-resend a message (asking the last question again ✅)
+- Search inside conversations (filtering chats by title ✅)
 - Export a conversation (Markdown / JSON) and database backup
-- Syntax highlighting in code blocks (lazy-loaded)
-- Token-aware context trimming (use model context length instead of message count)
+- Syntax highlighting in code blocks ✅
+- Token-aware context trimming ✅
 - Per-conversation system prompt
 - Browser E2E tests automated (e.g. Playwright) rather than manual
 

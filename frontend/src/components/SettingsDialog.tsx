@@ -5,21 +5,19 @@ import { Dialog } from "./Dialog";
 import { RefreshIcon } from "./icons";
 import { BrandPanel } from "./BrandPanel";
 import { KnowledgePanel } from "./KnowledgePanel";
-import { LibraryPanel } from "./LibraryPanel";
 import { PhonePanel } from "./PhonePanel";
 import { ActivityPanel, PermissionsPanel } from "./PraxisSettings";
 
-const TAB_LABEL: Record<SettingsTab, string> = {
-  preferences: "Preferences",
-  library: "Library of Alexandria",
-  knowledge: "Knowledge",
-  brand: "Brand",
-  permissions: "Permissions",
-  activity: "Activity",
-  system: "System status",
-};
+export type SettingsTab = "preferences" | "knowledge" | "brand" | "permissions" | "activity" | "system";
 
-export type SettingsTab = "preferences" | "library" | "knowledge" | "brand" | "permissions" | "activity" | "system";
+const TABS: { key: SettingsTab; label: string }[] = [
+  { key: "preferences", label: "Model and prompt" },
+  { key: "knowledge", label: "Knowledge" },
+  { key: "permissions", label: "Tool permissions" },
+  { key: "activity", label: "Tool activity" },
+  { key: "brand", label: "Brand" },
+  { key: "system", label: "System" },
+];
 
 interface Props {
   initialTab: SettingsTab;
@@ -38,29 +36,30 @@ export function SettingsDialog(props: Props) {
   const [tab, setTab] = useState<SettingsTab>(props.initialTab);
   return (
     <Dialog title="Settings" onClose={props.onClose} wide>
-      <div className="flex gap-1 overflow-x-auto border-b border-line px-5" role="tablist">
-        {(["preferences", "library", "knowledge", "brand", "permissions", "activity", "system"] as const).map((t) => (
-          <button
-            key={t}
-            role="tab"
-            type="button"
-            aria-selected={tab === t}
-            onClick={() => setTab(t)}
-            className={`-mb-px shrink-0 border-b px-3 py-2 text-sm ${
-              tab === t ? "border-bronze text-ivory" : "border-transparent text-muted hover:text-parchment"
-            }`}
-          >
-            {TAB_LABEL[t]}
-          </button>
-        ))}
+      <div className="flex min-h-0 flex-1 max-sm:flex-col">
+        <div role="tablist" aria-label="Settings" aria-orientation="vertical" className="flex shrink-0 gap-px overflow-x-auto border-line p-2 max-sm:border-b sm:w-44 sm:flex-col sm:border-r">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              role="tab"
+              type="button"
+              aria-selected={tab === t.key}
+              onClick={() => setTab(t.key)}
+              className={`shrink-0 rounded-md px-2.5 py-1.5 text-left text-[13px] ${tab === t.key ? "bg-charcoal font-medium text-ivory" : "text-parchment hover:bg-charcoal/60"}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="min-w-0 flex-1 overflow-y-auto">
+          {tab === "preferences" && <Preferences {...props} />}
+          {tab === "knowledge" && <KnowledgePanel />}
+          {tab === "brand" && <BrandPanel />}
+          {tab === "permissions" && <PermissionsPanel />}
+          {tab === "activity" && <ActivityPanel />}
+          {tab === "system" && <SystemPanel {...props} />}
+        </div>
       </div>
-      {tab === "preferences" && <Preferences {...props} />}
-      {tab === "library" && <LibraryPanel />}
-      {tab === "knowledge" && <KnowledgePanel />}
-      {tab === "brand" && <BrandPanel />}
-      {tab === "permissions" && <PermissionsPanel />}
-      {tab === "activity" && <ActivityPanel />}
-      {tab === "system" && <SystemPanel {...props} />}
     </Dialog>
   );
 }
@@ -116,7 +115,7 @@ function Preferences({ settings, models, onSave }: Props) {
           <option value="">First available model</option>
           {models.map((m) => (
             <option key={m.id} value={m.id}>
-              {m.name} — {m.provider_label}
+              {m.name} ({m.provider_label})
             </option>
           ))}
         </select>
@@ -138,7 +137,7 @@ function Preferences({ settings, models, onSave }: Props) {
       </div>
 
       <fieldset>
-        <legend className="smallcaps mb-3 text-sm text-bronze">Context</legend>
+        <legend className="mb-3 section-title">Context</legend>
         <div className="grid gap-4 sm:grid-cols-3">
           <NumberField
             id="context-max"
@@ -226,7 +225,7 @@ function Indicator({ ok, warn }: { ok: boolean; warn?: boolean }) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-2">
-      <h3 className="smallcaps text-sm text-bronze">{title}</h3>
+      <h3 className="section-title">{title}</h3>
       <div className="rounded-md border border-line bg-obsidian/60 px-4 py-3 text-sm">{children}</div>
     </section>
   );
@@ -291,19 +290,19 @@ function SystemPanel({ status, backendDown, models, modelsError, activeModel, on
             <div className="flex items-center gap-2">
               <Indicator ok={p.reachable} />
               <span className="text-ivory">{p.label}</span>
-              {p.id === status.default_provider && <span className="text-xs text-bronze">default</span>}
+              {p.id === status.default_provider && <span className="text-xs text-muted">default</span>}
               <span className={`ml-auto text-xs ${p.local ? "text-muted" : "text-amber"}`}>
-                {p.local ? "local" : "external — data leaves this computer"}
+                {p.local ? "local" : "external: data leaves this computer"}
               </span>
             </div>
             <Row label="Endpoint">{p.base_url}</Row>
-            <Row label="Status">{p.reachable ? `Reachable · ${p.model_count} models` : "Unreachable"}</Row>
+            <Row label="Status">{p.reachable ? `Reachable, ${p.model_count} models` : "Unreachable"}</Row>
             {p.api_key_configured !== undefined && <Row label="API key">{p.api_key_configured ? "Configured" : "Not set"}</Row>}
             {p.detail && <p className="mt-1 text-xs text-terracotta">{p.detail}</p>}
           </div>
         ))}
         <p className="mt-2 text-xs text-muted">
-          Providers are configured in the backend's <code className="font-mono">.env</code> file — see README.
+          Providers are configured in the backend's <code className="font-mono">.env</code> file. See the README.
         </p>
       </Section>
 
@@ -369,7 +368,7 @@ function SystemPanel({ status, backendDown, models, modelsError, activeModel, on
           <>
             <Row label="Status">
               <span className="inline-flex items-center gap-2">
-                <Indicator ok /> SQLite · schema v{storage.schema_version}
+                <Indicator ok /> SQLite, schema v{storage.schema_version}
               </span>
             </Row>
             <Row label="Database">{storage.path}</Row>

@@ -130,13 +130,16 @@ async def assign_work(arguments: dict[str, Any], context: ToolContext) -> str:
     which = arguments.get("which")
     if not ids and not names and not businesses and which != "found_without_website":
         raise ToolError("Say which businesses: businesses (with details), business_names, prospect_ids, or which='found_without_website'")
+    change = str(arguments.get("change") or "").strip()[:1000]
+    if kind == "revise_site" and not change:
+        raise ToolError("Say what to change on the website, in the user's words ('change')")
     if not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
         raise ToolError("prospect_ids must be whole numbers (from find_prospects)")
     try:
         order = company.orders.create(
             "director",
             "assign",
-            input={"department": department, "kind": kind, "prospect_ids": ids, "business_names": names[:50], "businesses": businesses, "which": which},
+            input={"department": department, "kind": kind, "prospect_ids": ids, "business_names": names[:50], "businesses": businesses, "which": which, "change": change},
             created_by="agent",
         )
     except OrderError as exc:
@@ -220,6 +223,7 @@ def business_tools() -> list[Tool]:
                     },
                     "business_names": {"type": "array", "items": {"type": "string"}, "description": "Just names (new ones are added as prospects)"},
                     "prospect_ids": {"type": "array", "items": {"type": "integer"}, "description": "Prospect numbers from find_prospects"},
+                    "change": {"type": "string", "description": "For revise_site: what the user wants changed on the finished website, in their words"},
                     "which": {"type": "string", "enum": ["found_without_website"], "description": "Every prospect at stage 'found' with no website"},
                 },
                 "required": ["department"],

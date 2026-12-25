@@ -145,7 +145,7 @@ async def library_catalog(arguments: dict[str, Any], context: ToolContext) -> st
         raise ToolError("The library is not available")
     items = context.library.list()
     if not items:
-        return "The Library of Alexandria is empty. The user can add files in Settings → Library of Alexandria."
+        return "The Library of Alexandria is empty. The user can add files in the Library (sidebar)."
     header = (
         f"The Library of Alexandria — {len(items)} item(s). Read documents with read_file; analyse data "
         "sets with run_python (pandas is available), using the full paths below. Library files are read-only."

@@ -51,7 +51,7 @@ export function AttachmentList({
           {files.map((file) => (
             <span key={file.id} className="inline-flex items-center gap-1.5 rounded-md border border-line bg-ash px-2 py-1 text-xs text-parchment">
               <ImageIcon size={12} className="hidden" />
-              <span className="font-mono text-[0.65rem] text-bronze uppercase">{file.format}</span>
+              <span className="font-mono text-[11px] text-parchment">{file.format}</span>
               <a href={fileUrl(file.id)} className="max-w-48 truncate hover:text-ivory">
                 {file.name}
               </a>

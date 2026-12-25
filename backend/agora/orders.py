@@ -9,7 +9,7 @@ Finished phases are kept in ``result`` so an interrupted order resumes where it 
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any
 
 from backend.mnemosyne.store import utcnow
@@ -207,13 +207,15 @@ class WorkOrders:
         return ids
 
     def counts(self) -> dict[str, dict[str, int]]:
-        today = date.today().isoformat()
+        # "Today" is the owner's day; finished_at is UTC (comparing the dates counted yesterday evening too).
+        midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+        since = midnight.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
         with self.store._connect() as conn:
             rows = conn.execute(
                 "SELECT department, status, COUNT(*) FROM work_orders "
-                "WHERE status IN ('queued', 'running', 'waiting_owner') OR (status IN ('done', 'failed') AND substr(finished_at, 1, 10) >= ?) "
+                "WHERE status IN ('queued', 'running', 'waiting_owner') OR (status IN ('done', 'failed') AND finished_at >= ?) "
                 "GROUP BY department, status",
-                (today,),
+                (since,),
             ).fetchall()
         result = {d: {s: 0 for s in STATUSES} for d in DEPARTMENTS}
         for department, status, n in rows:

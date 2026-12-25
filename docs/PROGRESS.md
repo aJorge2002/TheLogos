@@ -1,5 +1,28 @@
 # Progress
 
+## Refinement: one coherent product (2026-12-24)
+
+No new sections, models, agents or dependencies. What changed, and why, is in DECISIONS.
+
+- **Interface**: new design system; five workspaces with addresses (Chat, Web Studio, Business, Plans,
+  Library); a runtime line in the sidebar (model in memory, GPU share, context, memory in use); model menu with
+  sizes; measured speed and context per reply; code highlighting; chats grouped by day; clear loading, empty
+  and failure states. The main script went from 543 KB to 460 KB, with the other workspaces loaded on use.
+- **Web Studio**: a brief with everything the owner knows; a build log with each phase's output, real
+  durations and refused drafts; the live page at desktop and phone width; change requests; files and
+  versions.
+- **Reliability**: rebuilds no longer take a live site down; swaps are atomic, resumable and reversible;
+  an old order cannot overwrite newer work; "done today" uses the owner's day, not UTC.
+- **Generated pages**: nothing is hidden until scrolled to; print styles; nine checks on every page.
+  Lighthouse (mobile) gave 100 for accessibility, best practices and SEO.
+- **Data**: schema v11 (reply metrics; department transcripts separated from chats). Run on a copy of the
+  owner's database: all rows identical, 2 chats shown, 81 transcripts filed with their work.
+- **A review** of the change found an endless request loop when a chat address was reloaded,
+  Settings losing the focus on each update, and several ways a swap could lose files on Windows. All fixed,
+  each with a test.
+
+**Known limitations**: see README, Limits.
+
 ## Web Studio: second review of the sites (2026-12-03)
 
 - **State found**: Taku's Palm Tree Service had no page (its build kept being interrupted);

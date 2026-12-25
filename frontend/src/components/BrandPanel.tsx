@@ -92,7 +92,7 @@ export function BrandPanel() {
   return (
     <form onSubmit={save} className="space-y-6 px-5 py-5">
       <p className="text-xs text-muted">
-        Used for every finished marketing image. Words are typeset exactly — never generated — in these fonts and colours.
+        Used for every finished marketing image. Words are typeset exactly, never generated, in these fonts and colours.
       </p>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -111,7 +111,7 @@ export function BrandPanel() {
       </div>
 
       <fieldset>
-        <legend className="smallcaps mb-3 text-sm text-bronze">Colours</legend>
+        <legend className="mb-3 section-title">Colours</legend>
         <div className="grid gap-4 sm:grid-cols-2">
           {COLOURS.map(({ key, label, hint }) => (
             <div key={key} className="flex items-center gap-3">
@@ -131,7 +131,7 @@ export function BrandPanel() {
                   aria-label={`${label} hex`}
                 />
                 <p className="mt-0.5 text-xs text-muted">
-                  {label} — {hint}
+                  {label}: {hint}
                 </p>
               </div>
             </div>
@@ -140,13 +140,13 @@ export function BrandPanel() {
       </fieldset>
 
       <fieldset className="grid gap-4 sm:grid-cols-2">
-        <legend className="smallcaps mb-3 text-sm text-bronze">Fonts</legend>
+        <legend className="mb-3 section-title">Fonts</legend>
         {fontSelect("Headlines", "heading-font", brand.heading_font, (c) => update({ heading_font: c }))}
         {fontSelect("Body and buttons", "body-font", brand.body_font, (c) => update({ body_font: c }))}
       </fieldset>
 
       <fieldset>
-        <legend className="smallcaps mb-3 text-sm text-bronze">Logo</legend>
+        <legend className="mb-3 section-title">Logo</legend>
         {images.length === 0 ? (
           <p className="text-xs text-muted">Add your logo (PNG with transparency works best) to the Library of Alexandria, then choose it here.</p>
         ) : (
@@ -156,7 +156,7 @@ export function BrandPanel() {
               role="radio"
               aria-checked={brand.logo === null}
               onClick={() => update({ logo: null })}
-              className={`h-16 w-16 rounded border text-xs ${brand.logo === null ? "border-bronze text-ivory" : "border-line text-muted"}`}
+              className={`h-16 w-16 rounded border text-xs ${brand.logo === null ? "border-parchment text-ivory" : "border-line text-muted"}`}
             >
               No logo
             </button>
@@ -168,7 +168,7 @@ export function BrandPanel() {
                 aria-checked={brand.logo === image.id}
                 onClick={() => update({ logo: image.id })}
                 title={image.name}
-                className={`h-16 w-16 overflow-hidden rounded border bg-ash ${brand.logo === image.id ? "border-bronze ring-1 ring-bronze" : "border-line"}`}
+                className={`h-16 w-16 overflow-hidden rounded border bg-ash ${brand.logo === image.id ? "border-ivory ring-1 ring-ivory" : "border-line"}`}
               >
                 <img src={api.libraryFileUrl(image.id)} alt={image.name} className="h-full w-full object-contain" />
               </button>
@@ -178,7 +178,7 @@ export function BrandPanel() {
       </fieldset>
 
       <section aria-label="Preview">
-        <h3 className="smallcaps mb-2 text-sm text-bronze">Preview</h3>
+        <h3 className="mb-2 section-title">Preview</h3>
         <div className="rounded-md p-5" style={{ background: brand.primary }}>
           <p className="text-2xl leading-tight" style={{ fontFamily: `"${familyOf(brand.heading_font)}", serif`, color: brand.text }}>
             {brand.name || "Your headline here"}
@@ -194,7 +194,7 @@ export function BrandPanel() {
           </span>
         </div>
         <p className="mt-1 text-xs text-muted">
-          Sizes: {Object.entries(fonts.formats).map(([name, size]) => `${name.replace(/_/g, " ")} ${size}`).join(" · ")}
+          Sizes: {Object.entries(fonts.formats).map(([name, size]) => `${name.replace(/_/g, " ")} ${size}`).join(", ")}
         </p>
       </section>
 

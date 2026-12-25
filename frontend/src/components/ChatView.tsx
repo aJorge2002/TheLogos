@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { Fragment } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import type { Approval, Message, Summary } from "../api/types";
 import { LogosMark } from "./icons";
+import { Loading } from "./ui";
 import { MessageItem } from "./MessageItem";
 import { SummaryDivider } from "./SummaryDivider";
 
@@ -18,14 +18,20 @@ interface Props {
   incognito?: boolean;
   /** Where earlier messages were condensed for the model. */
   summaries?: Summary[];
+  /** The chosen model is in memory (null: not known). */
+  modelReady?: boolean | null;
+  /** Send this message again as a new one. */
+  onRetry?: (message: Message) => void;
+  /** Shown while a chat is empty: things to start with. */
+  start?: ReactNode;
 }
 
-export function ChatView({ conversationId, messages, loading, live = false, approvals, deciding, onDecide, incognito = false, summaries = [] }: Props) {
+export function ChatView({ conversationId, messages, loading, live = false, approvals, deciding, onDecide, incognito = false, summaries = [], modelReady = null, onRetry, start }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
   // Tool results are shown inside the card of the call they answer, not as messages.
-  const { visible, results, continued } = useMemo(() => {
+  const { visible, results, continued, retry } = useMemo(() => {
     const results: Record<string, Message> = {};
     const continued = new Set<number>();
     const visible: Message[] = [];
@@ -37,7 +43,10 @@ export function ChatView({ conversationId, messages, loading, live = false, appr
       if (m.role === "assistant" && messages[i - 1]?.role === "tool") continued.add(m.id);
       visible.push(m);
     });
-    return { visible, results, continued };
+    // Only the last reply can be asked again, by repeating the message it answered.
+    const last = visible[visible.length - 1];
+    const retry = last?.role === "assistant" ? [...visible].reverse().find((m) => m.role === "user") : undefined;
+    return { visible, results, continued, retry };
   }, [messages]);
 
   // Each divider goes after the last visible message it covers (tool results are not shown).
@@ -73,20 +82,22 @@ export function ChatView({ conversationId, messages, loading, live = false, appr
       }}
     >
       {loading ? (
-        <p className="mx-auto max-w-3xl px-6 py-10 text-sm text-muted">Recalling conversation…</p>
+        <div className="mx-auto max-w-3xl px-6 py-8">
+          <Loading label="Opening the chat" rows={4} />
+        </div>
       ) : messages.length === 0 ? (
-        <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-          <LogosMark size={56} />
-          <h1 className="mt-6 font-serif text-3xl tracking-[0.3em] text-ivory">ΛΟΓΟΣ</h1>
-          <p className="mt-2 text-xs tracking-[0.3em] text-muted uppercase">Reason · Wisdom · Action</p>
-          <p className="mt-8 max-w-sm font-serif text-parchment/80 italic">
+        <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-end px-4 pt-10 pb-6 sm:px-6">
+          <LogosMark size={36} />
+          <h2 className="mt-4 text-lg font-semibold text-ivory">{incognito ? "Incognito chat" : "What are you working on?"}</h2>
+          <p className="mt-1 max-w-lg text-[13px] leading-relaxed text-muted">
             {incognito
-              ? "Incognito. Nothing from this chat is saved — not the messages, not your files, not the images. It is deleted when you leave it."
-              : "Begin a dialogue. Everything stays on this computer."}
+              ? "Nothing from this chat is saved: not the messages, not your files, not the images. It is deleted when you leave it."
+              : "The model runs on this computer. Your messages, files and notes stay here."}
           </p>
+          {!incognito && start}
         </div>
       ) : (
-        <div className="mx-auto max-w-3xl space-y-7 px-4 py-8 sm:px-6" role="log" aria-live="polite">
+        <div className="mx-auto max-w-3xl space-y-7 px-4 py-6 sm:px-6" role="log" aria-live="polite">
           {visible.map((m) => (
             <Fragment key={m.id}>
               <MessageItem
@@ -97,6 +108,8 @@ export function ChatView({ conversationId, messages, loading, live = false, appr
                 onDecide={onDecide}
                 live={live}
                 continued={continued.has(m.id)}
+                modelReady={modelReady}
+                onRetry={onRetry && retry && !live && m === visible[visible.length - 1] ? () => onRetry(retry) : undefined}
               />
               {dividers.get(m.id)?.map((summary) => <SummaryDivider key={`summary-${summary.id}`} summary={summary} />)}
             </Fragment>
