@@ -73,6 +73,10 @@ ever loaded, and there is one generation at a time in the chat.
 | `praxis/policy.py` | `Permissions` (stored in settings), allow/ask/deny decisions |
 | `praxis/approvals.py` | `ApprovalBroker`: pending approvals, timeouts, withdrawal |
 | `praxis/agent.py` | The agent loop for a conversation turn |
+| `praxis/limits.py` · `ledger.py` | How much work one reply may take; finds repeats and standstill, writes the fallback summary |
+| `praxis/selection.py` | Which tools a chat describes to the model, and whether a message needs reasoning |
+| `nous/priority.py` | Chats go before background work on the graphics chip |
+| `bench/` | Benchmarks of the chat pipeline on invented data (`python -m backend.bench`) |
 | `praxis/planner.py` | Plans: propose, approve, run step by step (resumable), schedules |
 | `agora/orders.py` · `company.py` | Work orders, one worker per department, handoffs, strict JSON with repairs |
 | `agora/webstudio.py` | The website pipeline: phases, copy rules, staging, revisions |
@@ -86,6 +90,7 @@ ever loaded, and there is one generation at a time in the chat.
 | `GET /api/status` | Backend, providers (reachability, model count), storage, settings |
 | `GET /api/models` | Models from all providers; `503` if no provider is reachable, `status: "partial"` if some are |
 | `GET /api/settings` · `PATCH /api/settings` | Preferences |
+| `POST /api/models/load` | Load the chat's model before the first message (does nothing if it is loaded or the memory is needed) |
 | `GET /api/runtime` | Models in memory (size, GPU share, context), free memory, departments at work, what waits for the user |
 | `GET /api/conversations` · `POST /api/conversations` | List chats (most recent first) / create |
 | `GET /api/conversations/{id}` | Conversation with messages |
@@ -108,14 +113,32 @@ Interactive documentation: <http://127.0.0.1:8000/docs>.
 1. Validate the conversation, resolve provider and model (`400` unknown model, `503` provider
    unreachable) — **before** anything is stored or streamed.
 2. Store the user message; auto-title the conversation from the first message.
-3. Build context: system prompt + the last *N* usable messages (`context_max_messages`).
-4. Insert the assistant message with status `streaming`, then stream events:
-   `start` → `thinking`* / `delta`* → `done` | `error`.
+3. Insert the assistant message with status `streaming` and send `start`; only then look up passages.
+4. Build the context: system prompt and memories, the usable messages, and the passages with the latest
+   request. Then stream `thinking`* / `delta`* → `done` | `error`.
 5. On completion the message becomes `complete`; on a provider failure, `error` (partial text kept).
 6. **Cancellation**: when the client disconnects (Stop button), Starlette cancels the response.
    The generator closes the upstream stream in a shielded scope — which makes Ollama stop
    generating — and stores the partial reply as `cancelled`.
 7. On startup, any message still `streaming` (process killed mid-reply) becomes `interrupted`.
+
+### The agent loop
+
+- **It ends in an answer.** A reply may take `LOGOS_MAX_STEPS` steps and `LOGOS_MAX_REPLY_SECONDS` of working
+  time (approvals do not count). It is ended early after two steps in a row with nothing new, or four that
+  failed. The model then gets one call without tools; if that fails too, the reply is a summary of what was
+  done and found, written from the record (`done` with `fallback: true`; a plan step then counts as failed).
+- **Nothing is done twice for nothing.** An identical read is answered from the turn's own results until
+  something changes; a call that was denied or cannot work is not repeated; a tool that broke three times is
+  left alone. Each of these is in the audit log as `skipped`. Changes always go through policy again.
+- **Reads run side by side** when a step asks for several and policy allows them all; everything else runs
+  one at a time.
+- **The prompt only grows.** The default model cannot rewind: if any earlier part of the prompt changes,
+  Ollama reads everything after the last usable checkpoint again (about 250 tokens a second here). So tool
+  results stay whole until the prompt passes 75% of its budget and are then shortened in one go; passages
+  travel with the request; the message window moves in batches.
+- **Few tools are described.** Words in the chat pick the areas (files, notes, code, images, business, plans);
+  `more_tools` adds any other. Plans get every tool, because nobody is there to notice one missing.
 
 ### Reply metrics
 

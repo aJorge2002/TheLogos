@@ -2,6 +2,34 @@
 
 Each entry: decision — reason. Newest first within each group.
 
+## Performance and reliability of the chat (2026-12-25)
+
+- **A reply always ends in an answer** — it stopped after 8 tool steps with an error, whatever it had found;
+  one live request had read eight different notes. Raising the number would only have moved the wall. The
+  budget is now 32 steps and 15 minutes, standstill ends it much earlier, and either way the model gets one
+  call without tools. If that fails, the reply is written from the record of what was done.
+- **The beginning of the prompt never changes within a chat** — `logos-engineer` is a hybrid model that
+  cannot rewind, so a changed prompt is read again from the last checkpoint. Shortening the previous
+  tool result at every step cost about 20 s per step. Results now stay whole until 75% of the budget is used.
+- **Results are never shortened before the model has seen them** — with several calls in one step, all but the
+  last were cut to 1,200 characters, and the model read them again.
+- **Tools are chosen by words, not by a model** — describing all 20 took about 4,000 tokens for every "hi". A
+  second model call to classify requests would cost what it saves. A missed word costs one short step
+  (`more_tools`). The tool list only grows during a chat, for the reason above.
+- **No reasoning for simple messages** — choosing the tool for a website request took 69 to 175 s with
+  reasoning and 4 s without, with the same choice. Long messages and problems to work out keep it; Settings
+  can force it either way. In a chat, reasoning over 8,000 characters is cut short.
+- **Websites are handed over** — the model preferred to design them itself for minutes. The prompt says who makes
+  them whenever `assign_work` is available, and the reply after a hand-off is told only to report it.
+- **Notes do not stand in for a folder** — asked to look in a folder, the model quoted a similar note. Passages
+  are not added when a message names a folder or file.
+- **Chats go first** — departments use another model on the same chip. They wait during a chat, and start over
+  if they had not begun to write. Work already being written finishes, because discarding it costs more.
+- **History messages: 60 instead of 20 by default** — condensing by count made a model call every ten messages
+  in chats that filled a fraction of the context. Size is what matters, and it is still checked.
+- **Code tools get their full minute** — the loop stopped them after 30 s although they promise 60, and lost the output.
+- **`num_batch` stays at Ollama's default** — larger values were measured and did not help.
+
 ## Refinement: one coherent product (2026-12-24)
 
 - **Rebuilds are staged and swapped in** — a rebuild used to archive the live page first and then work for
@@ -52,7 +80,7 @@ Each entry: decision — reason. Newest first within each group.
 - **Never fails a turn**: a failed or slow summary (90 s silent / 4 min total) falls back to leaving
   the oldest messages out, with a notice. An oversized request is refused with a clear error.
 - **16K target, not 8K**: the tool definitions alone take ~4,300 tokens. Sending fewer tools per
-  turn (to make 8K usable) is deferred.
+  turn (to make 8K usable) is deferred. *(Done on 2026-12-25, see above.)*
 
 ## Pasted lists and what the owner knows about a business (2026-12-01)
 

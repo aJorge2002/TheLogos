@@ -151,6 +151,9 @@ All settings are optional. Copy `.env.example` to `.env` and uncomment what you 
 | `LOGOS_EDGE_PATH` | *(found automatically)* | Microsoft Edge, for website previews |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama |
 | `LOGOS_REQUEST_TIMEOUT` | `300` | Seconds to wait on a model, including loading |
+| `LOGOS_KEEP_ALIVE` | `30m` | How long Ollama keeps the chat model in memory after a reply (`-1`: always) |
+| `LOGOS_PRELOAD` | `1` | Load the chat model when the chat opens; `0` waits for the first message |
+| `LOGOS_MAX_STEPS` / `LOGOS_MAX_REPLY_SECONDS` | `32` / `900` | How much work one reply may take before it is answered with what was found |
 | `LOGOS_IMAGE_MODEL` / `LOGOS_IMAGE_EDIT_MODEL` | Z-Image Turbo / Juggernaut-XL v9 | Folders in `data\models` |
 | `LOGOS_EMBED_MODEL` | `qwen3-embedding:0.6b` | Embeddings for knowledge search |
 | `LOGOS_OPENAI_BASE_URL`, `_API_KEY`, `_LABEL` | *(unset)* | An OpenAI-compatible provider, such as LM Studio. A non-local address sends that provider's chats to it. |
@@ -161,7 +164,7 @@ All settings are optional. Copy `.env.example` to `.env` and uncomment what you 
 .\test.ps1
 ```
 
-586 backend tests (two more are skipped: one needs the GPU, one needs a Windows setting) and 124 interface
+675 backend tests (two more are skipped: one needs the GPU, one needs a Windows setting) and 130 interface
 tests. They use a fake provider and temporary folders: never your data, your models or the network. The
 real image model has its own opt-in test (`LOGOS_TEST_GPU=1`).
 
@@ -172,7 +175,8 @@ real image model has its own opt-in test (`LOGOS_TEST_GPU=1`).
 - Generated photos can show garbled small text or odd tools. Look before you publish.
 - Code the model runs is **not sandboxed**. Safeguards catch the usual dangerous actions, not all of them;
   approvals are the real protection.
-- One generation at a time in the chat. A department and a chat can compete for the GPU, and both slow down.
+- One generation at a time in the chat. Departments and plans wait while a chat is answered, unless they are
+  already writing their own answer; then both are slower until it is finished.
 - Websites are one page with three themes. There is no hosting, CMS or form handling, by design.
 - It is built for one person on one Windows computer.
 

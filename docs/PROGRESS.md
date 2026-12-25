@@ -1,5 +1,32 @@
 # Progress
 
+## Performance and reliability of the chat (2026-12-25)
+
+Why replies were slow, and why some never came, is in DECISIONS. Measured with `backend/bench` on the owner's
+laptop (Core Ultra 7 258V, Arc 140V, `logos-engineer`, 16K context) with invented data. One run each, so
+differences of a few seconds mean nothing.
+
+| Scenario | Before: first word / total | After: first word / total | Model calls | Prompt |
+|---|---|---|---|---|
+| "hi", model not in memory | 30.8 s / 31.4 s | 11.5 s / 12.5 s | 1 → 1 | 4,426 → 365 tokens |
+| Factual question | 15.2 s / 30.4 s | 1.5 s / 12.6 s | 1 → 1 | 4,438 → 377 |
+| Three-message chat (total) | 60.5 s | 31.9 s | 3 → 3 | 5,074 → 822 |
+| Question the notes answer | 17.0 s / 19.0 s | 2.6 s / 5.2 s | 1 → 1 | 4,731 → 700 |
+| Find a fact in a folder | 35.3 s total | 14.5 s total | 3 → 3 | 5,569 → 1,970 |
+| Read ten notes, a line on each | 78.7 s total | 66.8 s total | 4 → 4 | 7,497 → 4,224 |
+| Ask for a website | 236 s, **no answer** | 38.4 s, handed to Web Studio | 8 → 3 | 6,294 → 2,340 |
+| Read a file that does not exist | 61.9 s, **no answer** | 16.1 s | 8 → 3 | 5,778 → 1,945 |
+
+With scripted models, 5 of 6 difficult cases (loop, used-up budget, failing tool, failing last answer, ten
+notes) ended without an answer; now none does.
+
+- **Checked in the app**: the model loads when the chat opens, the status line follows the steps, Stop acts at
+  once and Ollama stops generating.
+- **Not checked live**: a chat interrupting a department at work, phones, chats long enough to be condensed, and image creation.
+  The first and third are covered by tests with scripted models only.
+- **Tried without gain**: `num_batch` 1024 and 2048 read no faster than Ollama's default.
+
+
 ## Refinement: one coherent product (2026-12-24)
 
 No new sections, models, agents or dependencies. What changed, and why, is in DECISIONS.

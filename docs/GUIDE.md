@@ -40,6 +40,12 @@ for the model in memory, its size, whether it runs on the GPU, its context size,
 - **Esc** or **Stop** ends a reply; the text so far is kept. **Ask again** repeats the last question.
 - Under each reply are its total time and writing speed. Click them for time to first token, tokens
   read and written, and how full the context is.
+- While a reply runs, the line under the message box says what is happening (loading the model, thinking,
+  the tool in use, waiting for your approval, writing), for how long, and at which step.
+- If looking further brings nothing new, or a reply uses up its steps, The Logos answers with what it found
+  and says so. Send “continue” for more.
+- **Settings, Preferences, Reasoning before the answer**: *Automatic* answers simple messages straight away
+  and lets the model reason about longer ones and problems to work out. *Always* is slower and sometimes better.
 - When a chat outgrows the model's context, older messages are condensed into a summary for the model.
   Everything stays visible to you; *Show summary* shows what the model was given.
 - Attach images or files with the paperclip or by dropping them in. They are saved to the Library.
