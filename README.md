@@ -179,5 +179,4 @@ real image model has its own opt-in test (`LOGOS_TEST_GPU=1`).
 ## Documentation
 
 [User guide](docs/GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Decisions](docs/DECISIONS.md) ·
-[Demo script](docs/DEMO.md) · [Refinement report](docs/REFINEMENT.md) · [Progress](docs/PROGRESS.md) · [Roadmap](docs/ROADMAP.md) ·
-[Conventions](AGENTS.md)
+[Demo script](docs/DEMO.md) · [Refinement report](docs/REFINEMENT.md) · [Progress](docs/PROGRESS.md) · [Roadmap](docs/ROADMAP.md)

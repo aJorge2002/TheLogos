@@ -262,7 +262,6 @@ Each entry: decision — reason. Newest first within each group.
   cookie is SameSite=Strict.
 - QR images are made on the server by `segno` (pure Python, no dependencies). Turning phone access
   on still needs `phone-access.ps1` (firewall changes need administrator approval).
-- Design: `docs/superpowers/specs/2026-12-01-phone-qr-design.md`.
 
 ## Phone access on the home Wi-Fi (2026-11-30)
 
