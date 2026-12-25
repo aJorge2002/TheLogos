@@ -76,8 +76,8 @@ def test_conversations_offer_tools_only_through_praxis_permissions(client, provi
     from backend.praxis import Permissions, save_permissions
 
     cid = client.post("/api/conversations").json()["id"]
-    client.post(f"/api/conversations/{cid}/messages", json={"content": "hi"})
-    assert [t.name for t in provider.calls[-1]["tools"]] == ["current_time", "library_catalog", "run_python", "run_command", "remember", "propose_plan", "assign_work", "company_status", "add_prospect", "compose_marketing"]
+    client.post(f"/api/conversations/{cid}/messages", json={"content": "What time is it? Run a script and remember it"})
+    assert [t.name for t in provider.calls[-1]["tools"]] == ["current_time", "library_catalog", "run_python", "run_command", "remember", "more_tools"]
 
     save_permissions(app.state.store, Permissions(tools_enabled=False))
     client.post(f"/api/conversations/{cid}/messages", json={"content": "again"})

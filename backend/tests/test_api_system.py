@@ -67,7 +67,7 @@ def test_status_ok(client):
     assert body["storage"]["status"] == "ok"
     assert body["storage"]["schema_version"] == SCHEMA_VERSION
     assert body["default_provider"] == "ollama"
-    assert body["settings"]["context_max_messages"] == 20
+    assert body["settings"]["context_max_messages"] == 60
 
 
 def test_status_degraded_when_provider_down(config):
@@ -81,7 +81,7 @@ def test_status_degraded_when_provider_down(config):
 
 def test_settings_defaults_and_update(client):
     defaults = client.get("/api/settings").json()
-    assert defaults["context_max_messages"] == 20
+    assert defaults["context_max_messages"] == 60
     assert defaults["temperature"] is None
     assert "The Logos" in defaults["system_prompt"]
 

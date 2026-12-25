@@ -88,7 +88,7 @@ def provider():
 
 @pytest.fixture
 def config(tmp_path):
-    return AppConfig(data_dir=tmp_path / "data", frontend_dist=None)
+    return AppConfig(data_dir=tmp_path / "data", frontend_dist=None, chat_grace_s=0)
 
 
 @pytest.fixture

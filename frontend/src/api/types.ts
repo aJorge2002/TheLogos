@@ -20,10 +20,14 @@ export interface ReplyStats {
   duration_ms: number;
   first_token_ms?: number;
   load_ms?: number;
+  /** Reading the part of the prompt the model did not still have in memory. */
+  read_ms?: number;
   prompt_tokens?: number;
   completion_tokens?: number;
   tokens_per_second?: number;
   context_size?: number;
+  /** Why the reply was written before the model was done looking (backend/praxis/limits.py). */
+  stopped?: "steps" | "time" | "no_progress";
 }
 
 /** An incognito chat: kept only until the user leaves it (see backend/incognito.py). */
@@ -52,6 +56,8 @@ export interface Message {
   /** Passages from the user's knowledge that the reply could cite, as [n]. */
   citations?: Citation[] | null;
   stats?: ReplyStats | null;
+  /** While it streams: the last step, written without tools. */
+  final?: boolean;
   created_at: string;
 }
 
@@ -166,6 +172,8 @@ export interface Settings {
   context_max_messages: number;
   temperature: number | null;
   num_ctx: number | null;
+  /** auto: simple messages are answered without a reasoning trace first. */
+  reasoning: "auto" | "always" | "never";
 }
 
 export interface ProviderStatus {
@@ -284,7 +292,7 @@ export type StreamEvent =
   | { type: "approval_required"; approval: Approval }
   | { type: "approval_resolved"; approval_id: string; approved: boolean; decided_by: string }
   | { type: "tool_result"; tool_call_id: string; tool: string; status: "ok" | "error" | "denied"; message: Message }
-  | { type: "assistant_message"; message: Message }
+  | { type: "assistant_message"; message: Message; final?: boolean }
   | { type: "notice"; text: string }
   | { type: "compacted"; summary: Summary }
   | {

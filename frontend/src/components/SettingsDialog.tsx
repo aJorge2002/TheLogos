@@ -72,9 +72,10 @@ function Preferences({ settings, models, onSave }: Props) {
   const [form, setForm] = useState(() => ({
     defaultModel: settings?.default_model ? `${settings.default_provider ?? "ollama"}/${settings.default_model}` : "",
     systemPrompt: settings?.system_prompt ?? "",
-    contextMax: String(settings?.context_max_messages ?? 20),
+    contextMax: String(settings?.context_max_messages ?? 60),
     temperature: settings?.temperature?.toString() ?? "",
     numCtx: settings?.num_ctx?.toString() ?? "",
+    reasoning: settings?.reasoning ?? "auto",
   }));
   const [state, setState] = useState<{ saving: boolean; message: string | null; error: boolean }>({
     saving: false,
@@ -98,6 +99,7 @@ function Preferences({ settings, models, onSave }: Props) {
         context_max_messages: Number(form.contextMax),
         temperature: numberOrNull(form.temperature),
         num_ctx: numberOrNull(form.numCtx),
+        reasoning: form.reasoning as Settings["reasoning"],
       });
       setState({ saving: false, message: "Saved.", error: false });
     } catch (error) {
@@ -119,6 +121,18 @@ function Preferences({ settings, models, onSave }: Props) {
             </option>
           ))}
         </select>
+      </div>
+
+      <div>
+        <label className="label" htmlFor="reasoning">
+          Reasoning before the answer
+        </label>
+        <select id="reasoning" className="field" value={form.reasoning} onChange={(e) => update("reasoning")(e.target.value)}>
+          <option value="auto">Automatic: simple messages are answered straight away</option>
+          <option value="always">Always, when the model can</option>
+          <option value="never">Never</option>
+        </select>
+        <p className="mt-1 text-xs text-muted">Reasoning helps with hard questions and delays the first word.</p>
       </div>
 
       <div>

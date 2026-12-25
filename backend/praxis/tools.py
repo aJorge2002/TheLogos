@@ -37,6 +37,7 @@ class ToolContext:
     conversation_id: int | None = None  # the conversation the tool was called from
     prospects: Any = None  # the prospect and customer tracker (backend.agora.prospects)
     company: Any = None  # Agora's departments and their work orders (backend.agora.company)
+    add_area: Callable[[str], list[str]] | None = None  # describe more tools to the model (backend.praxis.selection)
 
 
 @dataclass(frozen=True)
@@ -51,10 +52,19 @@ class Tool:
     needs_images: bool = False  # only offered when an image model is installed
     needs: str | None = None  # only offered when this is available: "knowledge", "vault" or "vault_write"
     hands_off: bool = False  # starts background work: once it succeeds, the model answers without more tools
+    volatile: bool = False  # a read whose answer changes by itself (the time, work in the background): never reused
     timeout_s: float = 30.0
 
     def spec(self) -> ToolSpec:
         return ToolSpec(self.name, self.description, self.parameters)
+
+
+def read_on(text: str, offset: Any) -> str:
+    """The rest of a text from ``offset``: long results are shortened for the model, which can ask for more."""
+    start = max(0, int(offset or 0))
+    if start and start >= len(text):
+        raise ToolError(f"There is nothing after character {start:,}: it has {len(text):,}")
+    return text[start:]
 
 
 _JSON_TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "object": dict, "array": list}

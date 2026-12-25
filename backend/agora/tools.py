@@ -192,8 +192,9 @@ def business_tools() -> list[Tool]:
         Tool(
             name="assign_work",
             description=(
-                "Give work to the agency's departments, which then do it in the background and hand it on: web_studio "
-                "builds a business a website (then outreach drafts the email); outreach drafts an outreach email; sales "
+                "The way to get a website built or changed, or an outreach email drafted: call this first, and do not make "
+                "the website, its pictures or its text yourself. The agency's departments do the work in the background "
+                "and hand it on: web_studio builds a business a website, photos included (then outreach drafts the email); outreach drafts an outreach email; sales "
                 "qualifies a business. Nothing is sent: drafts wait for the user. When the user pastes a list or table of "
                 "businesses, pass every row in 'businesses' with all its details (name, location/area, phone, category, "
                 "email, and any colours, personality or facts the user gave); otherwise name them, give prospect ids, or "
@@ -240,6 +241,7 @@ def business_tools() -> list[Tool]:
             risk="read",
             run=company_status,
             needs="company",
+            volatile=True,
         ),
         Tool(
             name="find_prospects",

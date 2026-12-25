@@ -25,7 +25,13 @@ from backend.nous.base import (
     parse_tool_arguments,
 )
 
-_STAT_KEYS = ("total_duration", "load_duration", "prompt_eval_count", "eval_count", "eval_duration")
+_STAT_KEYS = ("total_duration", "load_duration", "prompt_eval_count", "prompt_eval_duration", "eval_count", "eval_duration")
+
+
+def _keep_alive(value: str | None) -> str | int | None:
+    """Ollama reads "30m" as a duration but refuses a number in quotes ("-1": keep it always)."""
+    text = (value or "").strip()
+    return int(text) if text.lstrip("-").isdigit() else text or None
 
 
 def _wire_message(message: ChatMessage) -> dict:
@@ -53,7 +59,9 @@ class OllamaProvider:
         provider_id: str = "ollama",
         label: str = "Ollama",
         transport: httpx.AsyncBaseTransport | None = None,
+        keep_alive: str | None = None,
     ) -> None:
+        self.keep_alive = _keep_alive(keep_alive)
         self.id = provider_id
         self.label = label
         self.base_url = base_url.rstrip("/")
@@ -70,6 +78,8 @@ class OllamaProvider:
             base_url=self.base_url,
             transport=self._transport,
             timeout=httpx.Timeout(read_timeout, connect=5.0),
+            # Plain http has no certificates to check, and loading them takes up to half a second per client.
+            verify=not self.base_url.startswith("http://"),
         )
 
     async def _show(self, model: str) -> dict | None:
@@ -141,6 +151,21 @@ class OllamaProvider:
             if isinstance(m, dict) and isinstance(m.get("name"), str)
         ]
 
+    async def load(self, model: str, num_ctx: int | None = None) -> None:
+        """Bring a model into memory, at the context size replies use (another size would load it again)."""
+        payload: dict = {"model": model}
+        if self.keep_alive is not None:
+            payload["keep_alive"] = self.keep_alive
+        if num_ctx is not None:
+            payload["options"] = {"num_ctx": num_ctx}
+        try:
+            async with self._client(self.timeout) as client:
+                response = await client.post("/api/generate", json=payload)
+        except httpx.HTTPError as exc:
+            raise map_transport_error(exc, self.label, self.base_url) from exc
+        if response.status_code >= 400:
+            raise ProviderError(f"{self.label} could not load {model}: {extract_error_message(response)}")
+
     async def release(self, model: str) -> None:
         """Let Ollama unload a model now (keep_alive 0), freeing its memory for something else,
         such as the image model on the same graphics chip. Best effort: failures are ignored."""
@@ -195,6 +220,8 @@ class OllamaProvider:
         tools: list[ToolSpec] | None = None,
     ) -> AsyncIterator[StreamEvent]:
         payload: dict = {"model": model, "messages": [_wire_message(m) for m in messages], "stream": True}
+        if self.keep_alive is not None:
+            payload["keep_alive"] = self.keep_alive
         if tools:
             payload["tools"] = [tool.as_dict() for tool in tools]
         model_options = {}

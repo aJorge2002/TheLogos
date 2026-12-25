@@ -40,6 +40,8 @@ RRF_K = 60
 # and general questions ("hi", a joke, coding, capitals) scored 0.30-0.48.
 AUTO_THRESHOLD = 0.55
 AUTO_PASSAGES = 4
+AUTO_WITHIN = 0.1  # …and passages this much weaker than the best one are left out
+AUTO_TIMEOUT_S = 10.0  # a chat does not wait longer than this for its passages
 SEARCH_MIN_SIMILARITY = 0.25  # weaker meaning-only matches are noise (exact-word matches always count)
 QUERY_INSTRUCTION = "Instruct: Given a question, retrieve passages from personal notes and documents that answer it\nQuery: "
 SKIP_DIRS = {".obsidian", ".trash", ".git"}
@@ -81,6 +83,10 @@ def read_text(path: Path) -> str:
         except UnicodeDecodeError:
             continue
     return ""
+
+
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _strip_front_matter(text: str) -> str:
@@ -244,7 +250,7 @@ class Knowledge:
             started = time.monotonic()
             result = {"added": 0, "updated": 0, "removed": 0, "unchanged": 0, "passages": 0, "error": None}
             try:
-                sources = self.discover()
+                sources = await anyio.to_thread.run_sync(self.discover)  # a large vault must not hold up replies
                 with self.store._connect() as conn:
                     indexed = {
                         (row["kind"], row["vault"], row["ref"]): (row["id"], row["sha256"], row["model"])
@@ -255,10 +261,9 @@ class Knowledge:
                     key = (source.kind, source.vault, source.ref)
                     seen.add(key)
                     try:
-                        data = source.path.read_bytes()
+                        digest = await anyio.to_thread.run_sync(_digest, source.path)
                     except OSError:
                         continue
-                    digest = hashlib.sha256(data).hexdigest()
                     known = indexed.get(key)
                     if known and known[1] == digest and known[2] == self.model:
                         result["unchanged"] += 1
@@ -394,11 +399,13 @@ class Knowledge:
         if not self.settings()["auto"] or len(query.strip()) < 4:
             return []
         try:
-            found = await self.search(query, k=AUTO_PASSAGES * 2)
+            with anyio.fail_after(AUTO_TIMEOUT_S):
+                found = await self.search(query, k=AUTO_PASSAGES * 2)
         except Exception as exc:  # retrieval must never block a conversation
-            log.info("Automatic retrieval skipped: %s", exc)
+            log.info("Automatic retrieval skipped: %s", exc or type(exc).__name__)
             return []
-        return [p for p in found if (p["similarity"] or 0) >= AUTO_THRESHOLD][:AUTO_PASSAGES]
+        best = max((p["similarity"] or 0 for p in found), default=0)
+        return [p for p in found if (p["similarity"] or 0) >= max(AUTO_THRESHOLD, best - AUTO_WITHIN)][:AUTO_PASSAGES]
 
     def status(self) -> dict[str, Any]:
         with self.store._connect() as conn:

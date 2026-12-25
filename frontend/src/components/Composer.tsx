@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import type { Attachment } from "../api/types";
-import { formatTokens } from "../lib/format";
+import type { Activity } from "../lib/activity";
+import { formatDuration, formatTokens } from "../lib/format";
 import { AttachmentList } from "./Attachments";
 import { PaperclipIcon, SendIcon, StopIcon } from "./icons";
+import { Status, useElapsed } from "./ui";
 
 interface Props {
   value: string;
@@ -21,6 +23,8 @@ interface Props {
   attaching?: number;
   /** Tokens the conversation takes up, and the size of the context it runs in (both reported). */
   context?: { used: number; size: number } | null;
+  /** What the reply in progress is doing. */
+  activity?: Activity | null;
 }
 
 /** How full the model's context is. Older messages are condensed before it overflows. */
@@ -38,6 +42,19 @@ function ContextMeter({ used, size }: { used: number; size: number }) {
   );
 }
 
+/** What is happening right now, for how long, and which step of the work it is. */
+function ActivityLine({ activity }: { activity: Activity }) {
+  const seconds = useElapsed(activity.since) ?? 0;
+  return (
+    <span className="flex min-w-0 items-center gap-2" role="status" aria-live="off">
+      <Status tone={activity.phase === "approval" ? "attention" : "working"}>{activity.label}</Status>
+      {activity.step !== null && <span className="tabular-nums">step {activity.step}</span>}
+      {seconds >= 2 && <span className="tabular-nums">{formatDuration(seconds)}</span>}
+      <span className="max-sm:hidden">Esc to stop</span>
+    </span>
+  );
+}
+
 export function Composer({
   value,
   onChange,
@@ -51,6 +68,7 @@ export function Composer({
   onRemoveAttachment,
   attaching = 0,
   context = null,
+  activity = null,
 }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -164,7 +182,11 @@ export function Composer({
         </div>
       </div>
       <div className="mt-1.5 flex min-h-4 items-center justify-between gap-3 px-1 text-xs text-muted">
-        <span className="max-sm:hidden">{streaming ? "Esc to stop" : "Enter to send, Shift+Enter for a new line"}</span>
+        {streaming && activity ? (
+          <ActivityLine activity={activity} />
+        ) : (
+          <span className="max-sm:hidden">{streaming ? "Esc to stop" : "Enter to send, Shift+Enter for a new line"}</span>
+        )}
         {context && <ContextMeter {...context} />}
       </div>
     </div>

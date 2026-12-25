@@ -138,24 +138,60 @@ def _latest_user(messages: list[dict[str, Any]]) -> int | None:
 
 def _window(usable: list[dict[str, Any]], max_messages: int) -> list[dict[str, Any]]:
     """The last ``max_messages`` messages, but never starting after the latest request: the cap
-    applies to older messages only, so a long agent turn cannot push out its own goal."""
-    start = max(0, len(usable) - max_messages) if max_messages > 0 else len(usable)
+    applies to older messages only, so a long agent turn cannot push out its own goal.
+
+    The window moves on in batches, not with every message: a prompt whose beginning changes has to
+    be read again from the start by the model."""
+    batch = max(1, min(COUNT_BATCH, max_messages // 2))
+    start = max(0, len(usable) - max_messages) // batch * batch if max_messages > 0 else len(usable)
     latest = _latest_user(usable)
     if latest is not None:
         start = min(start, latest)
     return _drop_leading_tools(usable[start:])
 
 
+def _unseen(messages: list[dict[str, Any]], end: int) -> int:
+    """Where the newest tool results before ``end`` begin: those of the last step with tool calls."""
+    for index in range(end - 1, -1, -1):
+        if messages[index]["role"] == "assistant" and messages[index].get("tool_calls"):
+            return index
+    return end
+
+
+def _shorten(message: dict[str, Any]) -> dict[str, Any]:
+    return {**message, "content": shrink_tool_result(message["content"])}
+
+
 def _shrunk(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Every tool result but the newest becomes an excerpt (stage 1: no model call)."""
-    tools = [i for i, m in enumerate(messages) if m["role"] == "tool"]
-    if len(tools) < 2:
-        return messages
-    newest = tools[-1]
-    return [
-        {**m, "content": shrink_tool_result(m["content"])} if m["role"] == "tool" and i != newest else m
-        for i, m in enumerate(messages)
-    ]
+    """Every tool result but the newest step's becomes an excerpt (stage 1: no model call)."""
+    newest = _unseen(messages, len(messages))
+    return [_shorten(m) if m["role"] == "tool" and i < newest else m for i, m in enumerate(messages)]
+
+
+def _relieved(messages: list[dict[str, Any]], overhead: int, budget: int) -> list[dict[str, Any]]:
+    """Shorten older tool results only when the prompt passes TRIGGER of the budget, oldest first and
+    down to TARGET, so it then stays unchanged for many steps: models keep what they have read only
+    while the beginning of the prompt is the same (seen live: 20 s of re-reading per step).
+
+    The history is replayed prompt by prompt, so the same results are shortened at every later step
+    and in later replies, without having to remember which."""
+    result = list(messages)
+    total = overhead
+    whole: list[int] = []  # tool results still complete, oldest first
+    for i, message in enumerate(messages):
+        total += estimate_messages([_to_chat(message)])
+        if message["role"] == "tool" and len(message["content"]) > EXCERPT_CHARS:
+            whole.append(i)
+        prompt_ends_here = i + 1 == len(messages) or messages[i + 1]["role"] == "assistant"
+        if not prompt_ends_here or total <= TRIGGER * budget:
+            continue
+        newest = _unseen(messages, i + 1)
+        while whole and whole[0] < newest and total > TARGET * budget:
+            index = whole.pop(0)
+            before = estimate_text(result[index]["content"])
+            result[index] = _shorten(result[index])
+            total -= before - estimate_text(result[index]["content"])
+    return result
 
 
 def _render(messages: list[dict[str, Any]], system_prompt: str, summary: dict[str, Any] | None) -> list[ChatMessage]:
@@ -175,40 +211,56 @@ def build_context(
     max_messages: int,
     summary: dict[str, Any] | None = None,
     budget: int | None = None,
+    aside: str = "",
 ) -> list[ChatMessage]:
     """What is sent to the model: the system prompt, the summary of folded messages (if any),
-    and the most recent messages. With a ``budget`` (tokens) older tool results are shortened,
-    then the oldest messages before the latest request are left out until the prompt fits."""
+    and the most recent messages. With a ``budget`` (tokens) older tool results are shortened when
+    the prompt gets too big, then the oldest messages before the latest request are left out until it
+    fits. ``aside`` (passages found for the latest request) goes with that request, not into the system
+    prompt, so everything before it stays the same from reply to reply."""
     usable = _after_summary(history, summary)
     if budget is None:
-        return _render(_drop_leading_tools(usable[-max_messages:] if max_messages > 0 else []), system_prompt, summary)
-    window = _window(usable, max_messages)
-
-    window = _shrunk(window)
+        window = _drop_leading_tools(usable[-max_messages:] if max_messages > 0 else [])
+        return _render(_with_aside(window, aside), system_prompt, summary)
+    window = _with_aside(_window(usable, max_messages), aside)
+    window = _relieved(window, estimate_messages(_render([], system_prompt, summary)), budget)
     while estimate_messages(_render(window, system_prompt, summary)) > budget:
         latest = _latest_user(window)
         if not latest:  # nothing before the latest request is left to drop
             break
         window = _drop_leading_tools(window[1:])
-    return _render(_fit_newest_result(window, system_prompt, summary, budget), system_prompt, summary)
+    return _render(_fit_newest_results(window, system_prompt, summary, budget), system_prompt, summary)
 
 
-def _fit_newest_result(
+def _with_aside(window: list[dict[str, Any]], aside: str) -> list[dict[str, Any]]:
+    latest = _latest_user(window)
+    if not aside or latest is None:
+        return window
+    message = window[latest]
+    return [*window[:latest], {**message, "content": f"{message['content']}\n\n{aside}"}, *window[latest + 1 :]]
+
+
+def _fit_newest_results(
     window: list[dict[str, Any]], system_prompt: str, summary: dict[str, Any] | None, budget: int
 ) -> list[dict[str, Any]]:
-    """Last resort when the current turn alone is too big: keep as much of the newest tool result
-    as still fits, rather than let the model cut the front of the prompt (the request)."""
-    over = estimate_messages(_render(window, system_prompt, summary)) - budget
-    tools = [i for i, m in enumerate(window) if m["role"] == "tool"]
-    if over <= 0 or not tools:
+    """Last resort when the current turn alone is too big: excerpts of the older results, then as much
+    of the newest step's results as still fits (the longest give way first), rather than let the model
+    cut the front of the prompt (the request)."""
+    if estimate_messages(_render(window, system_prompt, summary)) <= budget:
         return window
-    newest = tools[-1]
-    content = window[newest]["content"]
-    keep = max(EXCERPT_CHARS, len(content) - math.ceil((over + 20) * CHARS_PER_TOKEN))
-    if keep >= len(content):
-        return window
-    shortened = content[:keep] + f"\n[… {len(content) - keep:,} characters shortened for the model]"
-    return [*window[:newest], {**window[newest], "content": shortened}, *window[newest + 1 :]]
+    window = _shrunk(window)
+    newest = _unseen(window, len(window))
+    order = sorted((i for i, m in enumerate(window) if m["role"] == "tool" and i > newest), key=lambda i: -len(window[i]["content"]))
+    for index in order:
+        over = estimate_messages(_render(window, system_prompt, summary)) - budget
+        if over <= 0:
+            break
+        content = window[index]["content"]
+        keep = max(EXCERPT_CHARS, len(content) - math.ceil((over + 20) * CHARS_PER_TOKEN))
+        if keep < len(content):
+            shortened = content[:keep] + f"\n[… {len(content) - keep:,} characters shortened for the model]"
+            window = [*window[:index], {**window[index], "content": shortened}, *window[index + 1 :]]
+    return window
 
 
 def plan_fold(

@@ -85,6 +85,9 @@ export const api = {
   status: () => json<SystemStatus>("/api/status"),
   models: () => json<ModelsResponse>("/api/models"),
   runtime: () => json<Runtime>("/api/runtime"),
+  /** Bring a local model into memory before the first message (the server decides whether it is a good moment). */
+  loadModel: (provider: string, model: string) =>
+    json<{ status: string }>("/api/models/load", { method: "POST", body: JSON.stringify({ provider, model }) }),
   settings: () => json<Settings>("/api/settings"),
   updateSettings: (changes: Partial<Settings>) =>
     json<Settings>("/api/settings", { method: "PATCH", body: JSON.stringify(changes) }),

@@ -102,7 +102,7 @@ def test_an_approved_plan_runs_step_by_step(client, provider, app):
 
 def test_a_failed_step_stops_the_plan(client, provider, app):
     plan = make_plan(app)
-    provider.script = [{"error": ProviderError("model crashed")}]
+    provider.script = [{"error": ProviderError("model crashed")}, {"error": ProviderError("model crashed")}]  # and when tried again
     client.post(f"/api/plans/{plan['id']}/approve")
     failed = wait_for(client, plan["id"], {"failed", "done"})
     assert failed["status"] == "failed" and failed["error"] == "Step 1 failed"

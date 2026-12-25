@@ -167,7 +167,7 @@ def test_context_includes_system_prompt_history_and_window(client, provider):
     send(client, cid, content="three")
     contents = [m.content for m in provider.calls[-1]["messages"]]
     assert contents == ["Be Socratic.", "two", "Hello World", "three"]
-    assert call["options"] == GenerationOptions(temperature=0.4, num_ctx=4096)
+    assert call["options"] == GenerationOptions(temperature=0.4, num_ctx=4096, think=False)
 
 
 def test_conversations_have_isolated_context(client, provider):

@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 DEFAULT_SYSTEM_PROMPT = (
     "You are The Logos, a private personal AI assistant running on the user's own "
     "computer. Reason carefully, answer clearly and concisely, use Markdown where it "
-    "aids readability, and say plainly when you are uncertain."
+    "aids readability, and say plainly when you are uncertain. Match the length to the question: "
+    "a few sentences are enough for most. Most messages need no tool; when one does, use as few "
+    "as you can, several at once where possible, and answer as soon as you have what was asked for."
 )
 
 
@@ -51,9 +53,11 @@ class AppSettings(BaseModel):
     default_provider: str | None = None
     default_model: str | None = Field(None, max_length=200)
     system_prompt: str = Field(DEFAULT_SYSTEM_PROMPT, max_length=8000)
-    context_max_messages: int = Field(20, ge=1, le=200)
+    context_max_messages: int = Field(60, ge=1, le=200)
     temperature: float | None = Field(None, ge=0, le=2)
     num_ctx: int | None = Field(None, ge=512, le=262144)
+    # auto: simple messages are answered without a reasoning trace first (backend/praxis/selection.py)
+    reasoning: Literal["auto", "always", "never"] = "auto"
 
 
 class SettingsUpdate(BaseModel):
@@ -63,6 +67,7 @@ class SettingsUpdate(BaseModel):
     context_max_messages: int | None = Field(None, ge=1, le=200)
     temperature: float | None = Field(None, ge=0, le=2)
     num_ctx: int | None = Field(None, ge=512, le=262144)
+    reasoning: Literal["auto", "always", "never"] = "auto"
 
 
 class ConversationOut(BaseModel):

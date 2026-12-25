@@ -25,6 +25,7 @@ from backend.phone import PhoneGate, PhonePairing, lan_addresses
 from backend.mnemosyne import Mnemosyne
 from backend.mnemosyne.library import Library
 from backend.poiesis import ImageEngine
+from backend.nous.priority import ChatFirst
 from backend.nous import OllamaProvider, OpenAICompatibleProvider, Provider, ProviderRegistry
 from backend.security import DEV_SERVER_PORT, OriginGuard
 from backend.praxis import ApprovalBroker, default_tools
@@ -33,7 +34,7 @@ log = logging.getLogger("logos")
 
 
 def build_registry(config: AppConfig) -> ProviderRegistry:
-    providers: list[Provider] = [OllamaProvider(config.ollama_url, timeout=config.request_timeout)]
+    providers: list[Provider] = [OllamaProvider(config.ollama_url, timeout=config.request_timeout, keep_alive=config.keep_alive)]
     if config.openai_base_url:
         providers.append(
             OpenAICompatibleProvider(
@@ -84,6 +85,7 @@ def create_app(config: AppConfig | None = None, registry: ProviderRegistry | Non
     app.state.started_wall = time.time()  # for the launcher's "is this server out of date?" check
     app.state.tools = default_tools()
     app.state.broker = ApprovalBroker()
+    app.state.turns = ChatFirst(config.chat_grace_s)  # chats go before background work
     app.state.workspace = config.data_dir / "workspace"  # where run_python / run_command run
     app.state.workspace.mkdir(parents=True, exist_ok=True)
     app.state.library = Library(store, config.data_dir / "library")  # the Library of Alexandria

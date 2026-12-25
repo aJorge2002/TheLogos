@@ -27,6 +27,9 @@ class ReplyClock:
         if self._first is None and event_type in _OUTPUT:
             self._first = self._now()
 
+    def elapsed(self) -> float:
+        return self._now() - self._started
+
     def metrics(self, reported: dict[str, Any]) -> dict[str, Any]:
         found: dict[str, Any] = {"duration_ms": round((self._now() - self._started) * 1000)}
         if self._first is not None:
@@ -41,6 +44,9 @@ class ReplyClock:
         writing_ns, load_ns = _count(reported, "eval_duration"), _count(reported, "load_duration")
         if written and writing_ns:
             found["tokens_per_second"] = round(written / (writing_ns / 1e9), 1)
+        reading_ns = _count(reported, "prompt_eval_duration")
+        if reading_ns is not None:
+            found["read_ms"] = round(reading_ns / NS_PER_MS)
         if load_ns is not None:
             found["load_ms"] = round(load_ns / NS_PER_MS)
         return found

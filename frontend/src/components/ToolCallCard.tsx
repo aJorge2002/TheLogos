@@ -1,25 +1,30 @@
 import type { Approval, Message, ToolCall } from "../api/types";
+import { toolTitle } from "../lib/activity";
 import { AttachmentList } from "./Attachments";
 import { useFileUrl } from "./files";
 import { CodeBlock } from "./Markdown";
 import { Status, type Tone } from "./ui";
 
-const LABELS: Record<string, { title: string; ask: string }> = {
-  current_time: { title: "Check the time", ask: "check the date and time" },
-  list_directory: { title: "List a folder", ask: "list this folder" },
-  read_file: { title: "Read a file", ask: "read this file" },
-  write_file: { title: "Write a file", ask: "write this file" },
-  run_python: { title: "Run Python", ask: "run this Python script" },
-  run_command: { title: "Run a command", ask: "run this PowerShell command" },
-  generate_image: { title: "Create an image", ask: "create this image" },
-  compose_marketing: { title: "Compose a marketing image", ask: "compose this marketing image" },
-  library_catalog: { title: "Check the library", ask: "list your library" },
-  search_knowledge: { title: "Search your knowledge", ask: "search your documents and notes" },
-  remember: { title: "Remember", ask: "remember this" },
-  list_notes: { title: "List notes", ask: "list your notes" },
-  read_note: { title: "Read a note", ask: "read this note" },
-  write_note: { title: "Write a note", ask: "write this note in your vault" },
-  propose_plan: { title: "Propose a plan", ask: "propose this plan" },
+/** What each tool does, as a question: "Allow The Logos to …?" */
+const ASKS: Record<string, string> = {
+  current_time: "check the date and time",
+  list_directory: "list this folder",
+  read_file: "read this file",
+  write_file: "write this file",
+  run_python: "run this Python script",
+  run_command: "run this PowerShell command",
+  generate_image: "create this image",
+  compose_marketing: "compose this marketing image",
+  library_catalog: "list your library",
+  search_knowledge: "search your documents and notes",
+  remember: "remember this",
+  list_notes: "list your notes",
+  read_note: "read this note",
+  write_note: "write this note in your vault",
+  propose_plan: "propose this plan",
+  assign_work: "give this work to the departments",
+  add_prospect: "add this prospect",
+  update_prospect: "update this prospect",
 };
 
 /** Opens the Plans window (App listens), e.g. from a proposed plan in the chat. */
@@ -74,7 +79,7 @@ interface Props {
 
 export function ToolCallCard({ call, result, approval, deciding, live, onDecide }: Props) {
   const fileUrl = useFileUrl();
-  const label = LABELS[call.name] ?? { title: call.name, ask: `use ${call.name}` };
+  const label = { title: toolTitle(call.name), ask: ASKS[call.name] ?? `use ${call.name}` };
   const state = toolState(result, approval, live);
   const style =
     state === "running" && (call.name === "generate_image" || call.name === "compose_marketing")

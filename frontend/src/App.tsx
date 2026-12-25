@@ -17,6 +17,7 @@ import { ErrorBoundary, Loading, Notice, PageHeader } from "./components/ui";
 import { useChat } from "./hooks/useChat";
 import { useRuntime } from "./hooks/useRuntime";
 import { useSystem } from "./hooks/useSystem";
+import { activityOf } from "./lib/activity";
 import { errorText } from "./lib/format";
 import { formatRoute, useRoute, type Route } from "./lib/route";
 
@@ -235,6 +236,18 @@ export default function App() {
   }
 
   const modelReady = !runtime || !activeModel?.local ? null : runtime.models.some((m) => m.name === activeModel.name && m.provider === activeModel.provider);
+
+  // Loading a model takes 10 seconds or more: do it when the chat opens and when a message is being
+  // typed, not when it is sent. Browsing old chats made with other models loads nothing.
+  const typing = draft.trim().length > 0;
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!activeModel?.local || modelReady !== false || route.page !== "chat" || chat.isStreaming) return;
+    if (opened.current && !typing) return;
+    opened.current = true;
+    api.loadModel(activeModel.provider, activeModel.name).then(refreshRuntime, () => undefined); // sending a message reports what is wrong
+  }, [activeModel, modelReady, typing, route.page, chat.isStreaming, refreshRuntime]);
+
   const lastReply = [...chat.messages].reverse().find((m) => m.role === "assistant" && m.stats);
   const used = lastReply?.stats ? contextUsed(lastReply.stats) : null;
   const context = used !== null && lastReply?.stats?.context_size ? { used, size: lastReply.stats.context_size } : null;
@@ -458,6 +471,7 @@ export default function App() {
                   onRemoveAttachment={(a) => setDraftAttachments((current) => current.filter((x) => x.id !== a.id))}
                   attaching={attaching}
                   context={context}
+                  activity={chat.streamingId !== null && chat.streamingId === activeId ? activityOf(chat.messages, chat.approvals, modelReady) : null}
                 />
               )}
             </>

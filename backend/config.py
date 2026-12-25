@@ -30,6 +30,11 @@ class AppConfig:
     image_model: str = "z-image-turbo-int8-ov"  # folder in data/models: creates images
     image_edit_model: str = "juggernaut-xl-v9-int8-ov"  # edits regions (inpainting)
     embed_model: str = "qwen3-embedding:0.6b"  # Ollama embedding model for knowledge search
+    keep_alive: str = "30m"  # how long Ollama keeps the chat model in memory after a reply (its own default: 5m)
+    preload: bool = True  # load the chat model when the chat is opened, not when the first message is sent
+    chat_grace_s: float = 8.0  # background work waits this long after a chat reply (backend/nous/priority.py)
+    max_steps: int = 32  # model calls with tools one reply may take (backend/praxis/limits.py)
+    max_reply_s: float = 900.0  # working time one reply may take before it is answered with what there is
     knowledge_sync_s: float = 300.0  # how often vault edits are picked up (0: only on demand)
     image_device: str = "GPU"
     # Phone access (off by default): listen on the home network, behind a passcode. backend/phone.py
@@ -71,6 +76,14 @@ class AppConfig:
             kwargs["ollama_url"] = ollama
         if timeout := get("LOGOS_REQUEST_TIMEOUT"):
             kwargs["request_timeout"] = float(timeout)
+        if keep_alive := get("LOGOS_KEEP_ALIVE"):
+            kwargs["keep_alive"] = keep_alive
+        if preload := get("LOGOS_PRELOAD"):
+            kwargs["preload"] = preload.lower() in ("1", "true", "yes", "on")
+        if steps := get("LOGOS_MAX_STEPS"):
+            kwargs["max_steps"] = max(1, int(steps))
+        if seconds := get("LOGOS_MAX_REPLY_SECONDS"):
+            kwargs["max_reply_s"] = max(1.0, float(seconds))
         if base := get("LOGOS_OPENAI_BASE_URL"):
             kwargs["openai_base_url"] = base
             kwargs["openai_api_key"] = get("LOGOS_OPENAI_API_KEY")

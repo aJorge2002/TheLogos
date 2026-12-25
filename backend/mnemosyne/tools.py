@@ -10,8 +10,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import anyio
+
 from backend.mnemosyne.knowledge import citation, passages_prompt
-from backend.praxis.tools import Tool, ToolContext, ToolError
+from backend.praxis.tools import Tool, ToolContext, ToolError, read_on
 
 LOGOS_FOLDER = "Logos"
 MAX_NOTE_CHARS = 64_000
@@ -73,11 +75,13 @@ async def list_notes(arguments: dict[str, Any], context: ToolContext) -> str:
     folder = _inside(root, arguments["folder"]) if arguments.get("folder") else root.resolve()
     if not folder.is_dir():
         raise ToolError(f"No folder '{arguments.get('folder')}' in {vault['name']}")
-    notes = [
-        p.relative_to(root.resolve()).as_posix()
-        for p in sorted(folder.rglob("*.md"))
-        if not any(part.startswith(".") for part in p.relative_to(root.resolve()).parts)
-    ]
+    base = root.resolve()
+
+    def found() -> list[str]:
+        relative = (p.relative_to(base) for p in sorted(folder.rglob("*.md")))
+        return [p.as_posix() for p in relative if not any(part.startswith(".") for part in p.parts)]
+
+    notes = await anyio.to_thread.run_sync(found)  # a large vault must not hold up other replies
     shown = notes[:200]
     more = f"\n… and {len(notes) - 200} more" if len(notes) > 200 else ""
     return f"Notes in {vault['name']} ({len(notes)}):\n" + "\n".join(shown) + more
@@ -90,7 +94,7 @@ async def read_note(arguments: dict[str, Any], context: ToolContext) -> str:
         path = path.with_suffix(".md") if not path.suffix else path
     if not path.is_file():
         raise ToolError(f"No note '{arguments['path']}' in {vault['name']}; use list_notes or search_knowledge")
-    text = path.read_text(encoding="utf-8", errors="replace")
+    text = read_on(await anyio.to_thread.run_sync(lambda: path.read_text(encoding="utf-8", errors="replace")), arguments.get("offset"))
     clipped = text[:MAX_NOTE_CHARS] + ("\n[… note truncated]" if len(text) > MAX_NOTE_CHARS else "")
     return f"Note {vault['name']}/{path.relative_to(Path(vault['path']).resolve()).as_posix()}:\n\n{clipped}"
 
@@ -184,6 +188,7 @@ def knowledge_tools() -> list[Tool]:
                 "type": "object",
                 "properties": {
                     "path": {"type": "string", "description": "Path inside the vault, e.g. 'Projects/Garage.md'"},
+                    "offset": {"type": "integer", "description": "Start at this character (to read on in a long one)"},
                     "vault": {"type": "string", "description": "Vault name (optional)"},
                 },
                 "required": ["path"],

@@ -25,6 +25,7 @@ export function ReplyMetrics({ stats, model }: { stats: ReplyStats; model: strin
   const rows: [string, ReactNode][] = [["Total time", formatMs(stats.duration_ms)]];
   if (stats.first_token_ms !== undefined) rows.push(["First token after", formatMs(stats.first_token_ms)]);
   if (stats.load_ms !== undefined && stats.load_ms >= 1000) rows.push(["Loading the model", formatMs(stats.load_ms)]);
+  if (stats.read_ms !== undefined) rows.push(["Reading the prompt", formatMs(stats.read_ms)]);
   if (stats.tokens_per_second !== undefined) rows.push(["Writing speed", `${stats.tokens_per_second} tokens/s`]);
   if (stats.prompt_tokens !== undefined) rows.push(["Read", `${stats.prompt_tokens.toLocaleString()} tokens`]);
   if (stats.completion_tokens !== undefined) rows.push(["Written", `${stats.completion_tokens.toLocaleString()} tokens`]);

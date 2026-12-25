@@ -273,5 +273,5 @@ async def test_python_can_analyse_a_dataset_with_pandas(client, app, tmp_path):
 
 def test_catalog_tool_is_offered_without_folders(client, provider):
     cid = client.post("/api/conversations").json()["id"]
-    client.post(f"/api/conversations/{cid}/messages", json={"content": "hi"})
+    client.post(f"/api/conversations/{cid}/messages", json={"content": "What is in my library?"})
     assert "library_catalog" in [t.name for t in provider.calls[-1]["tools"]]

@@ -7,15 +7,16 @@ Read-only: current_time, list_directory, read_file. Changing things (stage 3): w
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import anyio
 
-from backend.praxis.execution import run_command, run_python
+from backend.praxis.execution import TIMEOUT_S, run_command, run_python
 from backend.praxis.files import is_protected
-from backend.praxis.tools import Tool, ToolContext, ToolError
+from backend.praxis.tools import Tool, ToolContext, ToolError, read_on
 
 MAX_READ_BYTES = 64_000
 MAX_WRITE_CHARS = 1_000_000
@@ -39,6 +40,14 @@ async def current_time(arguments: dict[str, Any], context: ToolContext) -> str:
     )
 
 
+def _is_empty(folder: Path) -> bool:
+    try:
+        with os.scandir(folder) as entries:
+            return next(entries, None) is None
+    except OSError:  # not readable: say nothing about it
+        return False
+
+
 def _list(path: Path) -> str:
     if not path.is_dir():
         raise ToolError(f"'{path}' is a file, not a folder; use read_file")
@@ -48,7 +57,7 @@ def _list(path: Path) -> str:
     lines = []
     for entry in visible[:MAX_LIST_ENTRIES]:
         if entry.is_dir():
-            lines.append(f"{entry.name}/")
+            lines.append(f"{entry.name}/" + ("  (empty)" if _is_empty(entry) else ""))
         else:
             try:
                 size = entry.stat().st_size
@@ -85,7 +94,7 @@ def _read(path: Path) -> str:
 
 async def read_file(arguments: dict[str, Any], context: ToolContext) -> str:
     path = context.sandbox.resolve(arguments["path"])
-    return await anyio.to_thread.run_sync(_read, path)
+    return read_on(await anyio.to_thread.run_sync(_read, path), arguments.get("offset"))
 
 
 def _write(path: Path, content: str, mode: str) -> str:
@@ -159,8 +168,9 @@ def default_tools() -> list[Tool]:
 
     from backend.agora.tools import business_tools
     from backend.praxis.planner import plan_tools
+    from backend.praxis.selection import selection_tools
 
-    return _builtin_tools() + knowledge_tools() + plan_tools() + business_tools() + image_tools() + marketing_tools()
+    return _builtin_tools() + knowledge_tools() + plan_tools() + business_tools() + image_tools() + marketing_tools() + selection_tools()
 
 
 def _builtin_tools() -> list[Tool]:
@@ -171,6 +181,7 @@ def _builtin_tools() -> list[Tool]:
             parameters={"type": "object", "properties": {}},
             risk="read",
             run=current_time,
+            volatile=True,
         ),
         Tool(
             name="list_directory",
@@ -184,7 +195,10 @@ def _builtin_tools() -> list[Tool]:
         Tool(
             name="read_file",
             description="Read a text file (up to 64 KB) from a folder the user has allowed.",
-            parameters=_PATH_PARAMETERS,
+            parameters={
+                **_PATH_PARAMETERS,
+                "properties": {**_PATH_PARAMETERS["properties"], "offset": {"type": "integer", "description": "Start at this character (to read on in a long one)"}},
+            },
             risk="read",
             run=read_file,
             needs_roots=True,
@@ -233,6 +247,7 @@ def _builtin_tools() -> list[Tool]:
             },
             risk="execute",
             run=run_python,
+            timeout_s=TIMEOUT_S + 15,  # its own limit comes first, and reports the output so far
         ),
         Tool(
             name="run_command",
@@ -247,5 +262,6 @@ def _builtin_tools() -> list[Tool]:
             },
             risk="execute",
             run=run_command,
+            timeout_s=TIMEOUT_S + 15,  # its own limit comes first, and reports the output so far
         ),
     ]

@@ -120,6 +120,7 @@ class OpenAICompatibleProvider:
             headers=headers,
             transport=self._transport,
             timeout=httpx.Timeout(read_timeout, connect=5.0),
+            verify=not self.base_url.startswith("http://"),  # as in ollama.py
         )
 
     def _raise_for_status(self, response: httpx.Response, model: str | None = None) -> None:

@@ -8,7 +8,7 @@ import pytest
 from backend.mnemosyne import Mnemosyne
 from backend.nous import ChatMessage, GenerationOptions, ToolCall, ToolsNotSupported
 from backend.praxis import ApprovalBroker, Permissions, default_tools, save_permissions
-from backend.praxis.agent import MAX_STEPS, ToolRuntime, run_turn
+from backend.praxis.agent import ToolRuntime, run_turn
 from backend.tests.conftest import FakeProvider, read_events
 
 
@@ -51,7 +51,7 @@ def test_allowed_tool_runs_and_the_model_continues(client, provider, app, notes)
     assert result["status"] == "ok"
     assert "stoics.md" in result["message"]["content"]
     assert events[-1]["message"]["content"] == "You have stoics.md."
-    assert events[0]["tools"] == ["current_time", "list_directory", "read_file", "library_catalog", "write_file", "run_python", "run_command", "remember", "propose_plan", "assign_work", "company_status", "add_prospect", "compose_marketing"]
+    assert events[0]["tools"] == ["current_time", "list_directory", "read_file", "library_catalog", "write_file", "run_python", "run_command", "remember", "propose_plan", "assign_work", "company_status", "add_prospect", "compose_marketing", "more_tools"]
 
     # The second model call saw the tool exchange.
     second = provider.calls[1]["messages"]
@@ -126,7 +126,7 @@ def test_invalid_arguments_are_blocked_before_running(client, provider, app, not
 def test_model_is_told_which_folders_it_may_use(client, provider, app, notes):
     # Found live: without this, models guess paths like "notes" or "Documents".
     allow_folder(app, notes)
-    send(client, "hi")
+    send(client, "What time is it? Run a script on the files in my folder")
     specs = {spec.name: spec for spec in provider.calls[-1]["tools"]}
     assert str(notes.resolve()) in specs["list_directory"].description
     assert str(notes.resolve()) in specs["read_file"].description
@@ -136,7 +136,7 @@ def test_model_is_told_which_folders_it_may_use(client, provider, app, notes):
 def test_code_tools_are_told_where_things_are(client, provider, app, notes):
     # Found live: run_command used './reading-list.md', which points into the workspace.
     allow_folder(app, notes)
-    send(client, "hi")
+    send(client, "What time is it? Run a script on the files in my folder")
     specs = {spec.name: spec for spec in provider.calls[-1]["tools"]}
     for name in ("run_python", "run_command"):
         assert str(notes.resolve()) in specs[name].description
@@ -159,7 +159,7 @@ def test_empty_reply_is_explained(client, provider):
     # Found live: a model can reason, then emit a tool call Ollama cannot parse — leaving
     # no answer and no call. Say so instead of showing a blank reply.
     provider.thinking = ["I will call read_file."]
-    provider.script = [{"chunks": []}]
+    provider.script = [{"chunks": []}, {"chunks": []}]  # also when asked once more
     _, events = send(client, "Read my .env")
     final = events[-1]
     assert final["type"] == "done"
@@ -172,12 +172,14 @@ def test_without_tool_calls_the_turn_is_unchanged(client, provider):
     assert types(events) == ["start", "delta", "delta", "done"]
 
 
-def test_step_limit(client, provider, app):
-    provider.script = [{"tool_calls": [ToolCall(f"c{i}", "current_time", {})]} for i in range(MAX_STEPS)]
+def test_a_loop_of_tool_calls_ends_in_an_answer(client, provider, app):
+    # It used to stop after 8 tool steps with an error and no answer (see test_agent_answers.py).
+    provider.script = [{"tool_calls": [ToolCall(f"c{i}", "library_catalog", {})]} for i in range(3)]
     _, events = send(client)
-    assert events[-1]["type"] == "error"
-    assert events[-1]["code"] == "step_limit"
-    assert len(app.state.store.list_audit()) == MAX_STEPS
+    assert events[-1]["type"] == "done"
+    assert events[-1]["message"]["content"] == "Hello World"
+    assert provider.calls[-1]["tools"] is None
+    assert len(app.state.store.list_audit()) == 3
 
 
 def test_after_handing_work_off_the_model_answers_without_tools(client, provider):

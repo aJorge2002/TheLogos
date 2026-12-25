@@ -36,10 +36,15 @@ def system_prompt(provider):
     return provider.calls[-1]["messages"][0].content
 
 
+def request(provider):
+    """The latest request as the model gets it: passages go with it, so the system prompt never changes."""
+    return next(m.content for m in reversed(provider.calls[-1]["messages"]) if m.role == "user")
+
+
 def test_related_passages_are_added_and_cited(client, provider, knowing):
     cid = client.post("/api/conversations").json()["id"]
     events = read_events(client.post(f"/api/conversations/{cid}/messages", json={"content": "Ana's bakery wants a one-page website with opening hours and a menu. What was the budget?"}))
-    prompt = system_prompt(provider)
+    prompt = request(provider)
     assert "[1] Obsidian (Second Brain): Projects/Bakery.md › Bakery website" in prompt and "900 euros" in prompt
     final = events[-1]["message"]
     assert final["citations"][0]["n"] == 1
@@ -51,7 +56,7 @@ def test_related_passages_are_added_and_cited(client, provider, knowing):
 def test_unrelated_messages_get_no_passages(client, provider, knowing):
     cid = client.post("/api/conversations").json()["id"]
     events = read_events(client.post(f"/api/conversations/{cid}/messages", json={"content": "hello there"}))
-    assert "Passages from the user's own knowledge" not in system_prompt(provider)
+    assert "Passages from the user's own knowledge" not in request(provider)
     assert not events[-1]["message"].get("citations")
 
 

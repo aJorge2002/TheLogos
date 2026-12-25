@@ -13,6 +13,13 @@ const STATUS_LABEL: Partial<Record<Message["status"], string>> = {
   interrupted: "Interrupted: the server stopped before this reply finished",
 };
 
+/** Why a reply was written before the model was done looking. */
+const STOPPED: Record<NonNullable<NonNullable<Message["stats"]>["stopped"]>, string> = {
+  steps: "Answered with what was found when this reply's steps were used up. Send “continue” for more.",
+  time: "Answered with what was found when this reply's time was used up. Send “continue” for more.",
+  no_progress: "Answered with what was found: looking further brought nothing new.",
+};
+
 interface Props {
   message: Message;
   /** Tool results in this conversation, keyed by the call they answer. */
@@ -60,12 +67,12 @@ function Reasoning({ text, since }: { text: string; /** When it started, while i
 }
 
 /** Before the first word: what is known about the wait, and how long it has been. */
-function Waiting({ message, ready }: { message: Message; ready: boolean | null }) {
+function Waiting({ message, ready, continued }: { message: Message; ready: boolean | null; continued: boolean }) {
   const seconds = useElapsed(message.created_at) ?? 0;
   return (
     <p className="flex items-center gap-2 text-[13px] text-muted">
       <span className="caret" aria-label="Generating" />
-      {ready === false ? `Loading ${message.model ?? "the model"} into memory` : "Reading the conversation"}
+      {message.final ? "Preparing the answer" : continued ? "Reading the results" : ready === false ? `Loading ${message.model ?? "the model"} into memory` : "Reading the conversation"}
       {seconds >= 3 && <span className="tabular-nums">{Math.floor(seconds)} s</span>}
     </p>
   );
@@ -140,7 +147,7 @@ export const MessageItem = memo(function MessageItem({
       {message.content ? (
         <Markdown text={message.content} />
       ) : streaming ? (
-        thinking ? <span className="caret" aria-label="Generating" /> : <Waiting message={message} ready={modelReady} />
+        thinking ? <span className="caret" aria-label="Generating" /> : <Waiting message={message} ready={modelReady} continued={continued} />
       ) : null}
       {streaming && message.content && <span className="caret ml-0.5" aria-hidden="true" />}
 
@@ -159,6 +166,8 @@ export const MessageItem = memo(function MessageItem({
       {message.content && calls.length === 0 && message.citations && message.citations.length > 0 && (
         <Sources citations={message.citations} />
       )}
+
+      {!streaming && message.stats?.stopped && calls.length === 0 && <p className="mt-2 text-xs text-muted">{STOPPED[message.stats.stopped]}</p>}
 
       {message.status === "error" && (
         <div role="alert" className="mt-2 rounded-md border border-terracotta/40 bg-terracotta/5 px-3 py-2 text-[13px] text-terracotta">

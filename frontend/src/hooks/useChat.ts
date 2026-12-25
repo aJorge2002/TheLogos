@@ -282,7 +282,7 @@ export function useChat() {
             case "assistant_message": {
               // The model continues with the tool results, as a new reply.
               flush();
-              const next = event.message;
+              const next = { ...event.message, final: event.final };
               assistantId = next.id;
               setMessages((prev) => ({ ...prev, [cid]: [...(prev[cid] ?? []), next] }));
               break;

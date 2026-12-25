@@ -7,6 +7,7 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel
 
 from backend import __version__, hardware
 from backend.api.deps import get_registry, get_store
@@ -20,7 +21,7 @@ from backend.schemas import (
     ProviderModelsError,
     SettingsUpdate,
 )
-from backend.services import load_settings
+from backend.services import load_settings, resolve_model
 
 router = APIRouter(prefix="/api", tags=["system"])
 
@@ -147,6 +148,30 @@ async def runtime(request: Request, registry: ProviderRegistry = Depends(get_reg
             "orders": len([o for o in company["waiting_owner"] if o["department"] != "outreach"]),
         },
     }
+
+
+class LoadRequest(BaseModel):
+    provider: str
+    model: str
+
+
+@router.post("/models/load")
+async def load_model(body: LoadRequest, request: Request, registry: ProviderRegistry = Depends(get_registry), store: Mnemosyne = Depends(get_store)) -> dict[str, str]:
+    """Load the chat's model before the first message is sent. Does nothing when it is in memory already,
+    or when the memory is needed for something else (departments at work, an image being made)."""
+    state = request.app.state
+    provider = registry.get(body.provider)
+    load = getattr(provider, "load", None)
+    if load is None or not provider.local or not state.config.preload:
+        return {"status": "not_needed"}
+    if state.images.status().get("generating") or any(state.company.current.values()) or state.plan_runner.current is not None or state.turns.active:
+        return {"status": "busy"}
+    settings = load_settings(store)
+    _, model = await resolve_model(registry, settings, body.provider, body.model)
+    if any(m["name"] == model for m in await provider.loaded_models()):
+        return {"status": "loaded"}
+    await load(model, settings.num_ctx)
+    return {"status": "loaded"}
 
 
 @router.get("/settings", response_model=AppSettings)

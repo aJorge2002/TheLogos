@@ -8,7 +8,7 @@ import pytest
 from backend.mnemosyne import Mnemosyne
 from backend.nous import GenerationOptions, ProviderError, StreamEvent, ToolCall, estimate_messages
 from backend.nous import compaction
-from backend.praxis import ApprovalBroker, Permissions, default_tools
+from backend.praxis import ApprovalBroker, Permissions, default_tools, save_permissions
 from backend.praxis.agent import ToolRuntime, run_turn
 from backend.tests.conftest import FakeProvider, read_events
 
@@ -203,8 +203,9 @@ async def test_cancel_during_summary_stores_nothing(tmp_path):
 # --- begin_turn resolves the context size ---------------------------------------------------------
 
 
-def test_begin_turn_uses_the_models_context_size(client, provider):
+def test_begin_turn_uses_the_models_context_size(client, provider, app):
     provider.ctx = 4096
+    save_permissions(app.state.store, Permissions(tool_modes={"more_tools": "deny"}))  # every tool is described
     conv = client.post("/api/conversations").json()
     events = read_events(client.post(f"/api/conversations/{conv['id']}/messages", json={"content": "hi"}))
     low = [e for e in events if e["type"] == "notice" and "Context size 4096" in e["text"]]

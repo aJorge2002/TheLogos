@@ -170,9 +170,13 @@ def test_long_turn_keeps_latest_request_despite_count_cap():
         ]))
         hist += [result(next_id + 1, f"c{step}a", "a"), result(next_id + 2, f"c{step}b", "b")]
         next_id += 3
+    for step in range(3):  # the window moves on in batches of 10, so the prompt's beginning stays the same
+        hist.append(msg(next_id, "assistant", f"step {step}"))
+        next_id += 1
+    assert len(hist) == 30
     ctx = build_context(hist, system_prompt="s", max_messages=20, budget=100_000)
-    assert ChatMessage("user", "REQUEST") in ctx
     assert ctx[1] == ChatMessage("user", "REQUEST")  # older messages give way to the cap
+    assert build_context(hist[:-1], system_prompt="s", max_messages=20, budget=100_000)[1].content == "old"
 
 
 def test_huge_current_turn_still_fits_by_shortening_the_newest_result():

@@ -463,6 +463,8 @@ class PlanRunner:
                 workspace=app.state.workspace,
                 tools=[t for t in app.state.tools if t.name != "propose_plan"],  # a plan does not make plans
                 approval_timeout_s=PLAN_APPROVAL_TIMEOUT_S,
+                background=True,
+                select_tools=False,  # unattended: nobody could point out a tool the step's words did not name
             )
         except Exception as exc:
             self.plans.set_step(step["id"], "failed", error=str(exc), finished_at=_utc())
@@ -482,6 +484,8 @@ class PlanRunner:
                         self.plans.set_status(plan["id"], "running")
                 elif kind == "done":
                     answer = (event.get("message") or {}).get("content") or event.get("content") or ""
+                    if event.get("fallback"):  # a summary of an unfinished attempt is not the step's result
+                        error = event.get("detail") or "The model gave no result"
                 elif kind == "error":
                     error = event.get("detail") or "The step failed"
         if self._scope.cancelled_caught:

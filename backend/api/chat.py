@@ -15,6 +15,7 @@ Conversations additionally run tools through Praxis (backend/praxis/agent.py):
     {"type": "tool_result", "tool_call_id", "tool", "status", "message": {...}}
     {"type": "assistant_message", "message": {...}}      the model continues
     {"type": "notice", "text": "..."}                    e.g. the model cannot use tools
+    {"type": "waiting", "seconds": 0.5}                  background work only: a chat goes first
     {"type": "error", "detail": "...", "status": 503, "code": "..."}
 
 Cancellation: when the client disconnects (e.g. the user presses Stop), Starlette
@@ -50,7 +51,9 @@ from backend.nous import (
 )
 from backend.nous.base import new_tool_call_id
 from backend.praxis import load_permissions
-from backend.praxis.agent import ToolRuntime, run_turn
+from backend.praxis.agent import Prepared, ToolRuntime, run_turn
+from backend.praxis.limits import AgentLimits
+from backend.praxis.selection import areas_for, simple, small_talk
 from backend.schemas import ChatRequest, SendMessageRequest
 from backend.services import load_settings, resolve_model
 
@@ -238,10 +241,13 @@ async def begin_turn(
     plans: Any = None,
     num_ctx: int | None = None,
     company: Any = None,
+    background: bool = False,
+    select_tools: bool = True,
 ) -> AsyncIterator[str]:
     """Store the user's message and start the reply (agent loop, NDJSON events). Shared by chats,
     incognito chats and plan steps, so every turn gets the same memories, knowledge, tools,
-    approvals and audit."""
+    approvals and audit. ``background``: work nobody is watching, which lets chats go first;
+    ``select_tools`` False describes every permitted tool instead of those the chat calls for."""
     settings = load_settings(settings_store)
     conversation_id = conversation["id"]
     user_message = store.add_message(conversation_id, "user", content, attachments=attached or None)
@@ -265,15 +271,6 @@ async def begin_turn(
         prospects=getattr(app.state, "prospects", None),
         company=company if company is not None else getattr(app.state, "company", None),
     )
-    system_prompt = settings.system_prompt
-    if runtime.knowledge is not None:
-        # What The Logos knows: approved memories, and passages clearly related to this message.
-        passages = await runtime.knowledge.relevant(content)
-        runtime.citations.extend(citation(p, i) for i, p in enumerate(passages, start=1))
-        system_prompt = "\n\n".join(
-            part for part in (system_prompt.strip(), runtime.knowledge.memory_prompt(), passages_prompt(passages)) if part
-        )
-
     start = {
         "type": "start",
         "provider": provider.id,
@@ -283,8 +280,35 @@ async def begin_turn(
         "assistant_message": assistant,
         "tools": [tool.name for tool in runtime.offered],
     }
+    areas = areas_for(store.get_messages(conversation_id))
+    if select_tools:
+        runtime.areas = set(areas)
+    # Without tools to use or anything to work out, reasoning first only delays the answer.
+    quick = settings.reasoning == "never" or (
+        settings.reasoning == "auto" and not background and not attached and not areas and simple(content)
+    )
     # Departments ask for a larger context: their prompts carry briefs and design notes.
-    options = GenerationOptions(temperature=settings.temperature, num_ctx=max(num_ctx, settings.num_ctx or 0) if num_ctx else settings.num_ctx)
+    options = GenerationOptions(
+        temperature=settings.temperature,
+        num_ctx=max(num_ctx, settings.num_ctx or 0) if num_ctx else settings.num_ctx,
+        think=False if quick else None,
+    )
+
+    async def prepare() -> Prepared:
+        """What The Logos knows: approved memories, and passages clearly related to this message."""
+        system_prompt, aside = settings.system_prompt, ""
+        if runtime.knowledge is not None:
+            passages = [] if small_talk(content) else await runtime.knowledge.relevant(content)
+            runtime.citations.extend(citation(p, i) for i, p in enumerate(passages, start=1))
+            system_prompt = "\n\n".join(part for part in (system_prompt.strip(), runtime.knowledge.memory_prompt()) if part)
+            aside = passages_prompt(passages)
+            if passages and runtime.areas is not None and areas == {"knowledge"}:
+                runtime.areas.clear()  # the search has been done; more_tools still offers another one
+        return Prepared(
+            system_prompt, aside, vision="vision" in await _capabilities(provider, model), ctx=await resolve_ctx(provider, model, options)
+        )
+
+    config = app.state.config
     return run_turn(
         store=store,
         provider=provider,
@@ -293,11 +317,16 @@ async def begin_turn(
         conversation_id=conversation_id,
         assistant=assistant,
         start_event=start,
-        system_prompt=system_prompt,
+        system_prompt=settings.system_prompt,
         max_messages=settings.context_max_messages,
         runtime=runtime,
-        vision="vision" in await _capabilities(provider, model),
-        ctx=await resolve_ctx(provider, model, options),
+        # A department's or plan's long reasoning is its work; in a chat somebody is waiting for the answer.
+        limits=AgentLimits(
+            max_steps=config.max_steps, max_seconds=config.max_reply_s, **({"max_thinking_chars": None} if background else {})
+        ),
+        prepare=prepare,
+        turns=app.state.turns,
+        background=background,
     )
 
 

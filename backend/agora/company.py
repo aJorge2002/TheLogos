@@ -280,6 +280,7 @@ class Company:
             approval_timeout_s=APPROVAL_TIMEOUT_S,
             num_ctx=DEPARTMENT_NUM_CTX,
             company=self,
+            background=True,
         )
         answer, error = "", None
         stalled = False
@@ -296,6 +297,9 @@ class Company:
                         stalled = True
                         break
                     event = json.loads(line)
+                    if event["type"] == "waiting":  # a chat goes first: that time is not the model's
+                        whole.deadline += event["seconds"]
+                        continue
                     self.stage[order["department"]] = {"thinking": "thinking", "delta": "writing"}.get(event["type"], self.stage[order["department"]] or "reading")
                     if event["type"] == "approval_required":
                         self.orders.set(order["id"], "waiting_owner", progress="Waiting for your approval")
