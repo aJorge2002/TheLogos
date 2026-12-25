@@ -161,7 +161,8 @@ async def test_empty_folders_are_named_as_empty(tmp_path):
     (tmp_path / "full").mkdir()
     (tmp_path / "full" / "a.txt").write_text("x", encoding="utf-8")
     (tmp_path / "bare").mkdir()
-    listing = await TOOLS["list_directory"].run({"path": "."}, ToolContext(FileSandbox([str(tmp_path)])))
+    validate_arguments(TOOLS["list_directory"], {})  # the folder itself, which models ask for without a path
+    listing = await TOOLS["list_directory"].run({}, ToolContext(FileSandbox([str(tmp_path)])))
     assert "bare/  (empty)" in listing and "full/\n" in listing + "\n"
 
 

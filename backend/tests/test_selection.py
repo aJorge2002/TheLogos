@@ -120,3 +120,15 @@ def test_without_more_tools_everything_is_described(client, provider, app):
     save_permissions(app.state.store, Permissions(tool_modes={MORE_TOOLS: "deny"}))
     ask(client, "hi")
     assert {"current_time", "run_python", "assign_work"} <= set(names(provider.calls[-1]))
+
+
+def test_websites_are_handed_to_the_departments(client, provider, app):
+    # Seen live: with assign_work described, the model still built the site by hand for ten minutes.
+    ask(client, "Build a website for Juniper & Rye")
+    call = next(c for c in provider.calls if c["messages"][-1].content == "Build a website for Juniper & Rye")
+    assert "assign_work" in call["messages"][0].content
+    ask(client, "hi")
+    assert "assign_work" not in provider.calls[-1]["messages"][0].content
+    save_permissions(app.state.store, Permissions(tool_modes={"assign_work": "deny"}))
+    ask(client, "Build a website for Juniper & Rye")
+    assert "assign_work" not in provider.calls[-1]["messages"][0].content

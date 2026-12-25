@@ -2,6 +2,7 @@
 
     uv run python -m backend.bench                         scripted models: counts, no GPU, seconds
     uv run python -m backend.bench --real                  the real Ollama chat model (uses the GPU for minutes)
+    uv run python -m backend.bench --speed qwen3:8b,logos-engineer   raw model speeds (GPU, about a minute each)
     uv run python -m backend.bench --real --only greeting,memory --model qwen3:8b --out result.json
 
 Everything runs on invented data in a temporary folder: never the owner's database, notes or
@@ -256,6 +257,40 @@ def show(name: str, r: dict[str, Any]) -> None:
     )
 
 
+async def speed(models: list[str], batches: list[int | None]) -> None:
+    """How fast each model loads, reads and writes at the context size replies use. Every prompt starts
+    differently, so nothing is reused from memory."""
+    import httpx
+
+    text = " ".join(NOTES.values()) + FILLER * 12
+    async with httpx.AsyncClient(base_url=AppConfig().ollama_url, timeout=TURN_LIMIT_S, verify=False) as client:
+        for model in models:
+            for batch in batches:
+                await client.post("/api/generate", json={"model": model, "keep_alive": 0})
+                await asyncio.sleep(3)
+                runs = []
+                for number in range(3):  # the first one loads the model and is not counted for reading and writing
+                    options = {"num_ctx": NUM_CTX, "num_predict": 100, "temperature": 0, **({"num_batch": batch} if batch else {})}
+                    messages = [{"role": "user", "content": f"{time.time_ns()} {number}. {text}\n\nSummarise these notes."}]
+                    response = await client.post("/api/chat", json={"model": model, "messages": messages, "stream": False, "options": options})
+                    body = response.json()
+                    if response.status_code != 200:
+                        print(f"{model:24} batch {batch or 'default'}: {body.get('error')}")
+                        break
+                    runs.append(body)
+                else:
+                    loaded = next((m for m in (await client.get("/api/ps")).json()["models"] if m["name"].startswith(model)), {})
+                    counted = runs[1:]
+                    rate = lambda n, d: statistics.mean(r[n] / (r[d] / 1e9) for r in counted)  # noqa: E731
+                    print(
+                        f"{model:24} batch {str(batch or 'default'):>7}  load {runs[0]['load_duration'] / 1e9:5.1f}s  reads {rate('prompt_eval_count', 'prompt_eval_duration'):6.0f} tok/s"
+                        f"  writes {rate('eval_count', 'eval_duration'):5.1f} tok/s  prompt {counted[0]['prompt_eval_count']}"
+                        f"  memory {loaded.get('size', 0) / 1e9:.1f} GB, {100 * loaded.get('size_vram', 0) / max(loaded.get('size', 1), 1):.0f}% on the GPU",
+                        flush=True,
+                    )
+        await client.post("/api/generate", json={"model": models[-1], "keep_alive": 0})
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser(prog="backend.bench", description="Benchmark the chat pipeline on invented data.")
     parser.add_argument("--real", action="store_true", help="use the real Ollama model (GPU, several minutes)")
@@ -264,7 +299,12 @@ async def main() -> None:
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--cold", action="store_true", help="unload the model before the first scenario")
     parser.add_argument("--out", type=Path, help="write every measurement as JSON")
+    parser.add_argument("--speed", help="only compare the raw speed of these models (comma-separated; GPU)")
+    parser.add_argument("--batch", default="", help="with --speed: also these num_batch values, comma-separated")
     args = parser.parse_args()
+    if args.speed:
+        await speed(args.speed.split(","), [None, *(int(b) for b in args.batch.split(",") if b)])
+        return
 
     # Ollama's own time for reading the prompt, also when the application does not keep it.
     ollama_module._STAT_KEYS = tuple(dict.fromkeys((*ollama_module._STAT_KEYS, "prompt_eval_duration")))

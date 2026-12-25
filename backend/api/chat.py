@@ -53,7 +53,7 @@ from backend.nous.base import new_tool_call_id
 from backend.praxis import load_permissions
 from backend.praxis.agent import Prepared, ToolRuntime, run_turn
 from backend.praxis.limits import AgentLimits
-from backend.praxis.selection import areas_for, simple, small_talk
+from backend.praxis.selection import areas_for, names_a_place, simple, small_talk
 from backend.schemas import ChatRequest, SendMessageRequest
 from backend.services import load_settings, resolve_model
 
@@ -283,9 +283,9 @@ async def begin_turn(
     areas = areas_for(store.get_messages(conversation_id))
     if select_tools:
         runtime.areas = set(areas)
-    # Without tools to use or anything to work out, reasoning first only delays the answer.
+    # Without anything to work out, reasoning first only delays the answer (see selection.simple).
     quick = settings.reasoning == "never" or (
-        settings.reasoning == "auto" and not background and not attached and not areas and simple(content)
+        settings.reasoning == "auto" and not background and not attached and simple(content)
     )
     # Departments ask for a larger context: their prompts carry briefs and design notes.
     options = GenerationOptions(
@@ -298,7 +298,7 @@ async def begin_turn(
         """What The Logos knows: approved memories, and passages clearly related to this message."""
         system_prompt, aside = settings.system_prompt, ""
         if runtime.knowledge is not None:
-            passages = [] if small_talk(content) else await runtime.knowledge.relevant(content)
+            passages = [] if small_talk(content) or names_a_place(content) else await runtime.knowledge.relevant(content)
             runtime.citations.extend(citation(p, i) for i, p in enumerate(passages, start=1))
             system_prompt = "\n\n".join(part for part in (system_prompt.strip(), runtime.knowledge.memory_prompt()) if part)
             aside = passages_prompt(passages)

@@ -73,7 +73,7 @@ def _list(path: Path) -> str:
 
 
 async def list_directory(arguments: dict[str, Any], context: ToolContext) -> str:
-    path = context.sandbox.resolve(arguments["path"])
+    path = context.sandbox.resolve(arguments.get("path") or ".")
     return await anyio.to_thread.run_sync(_list, path)
 
 
@@ -185,8 +185,8 @@ def _builtin_tools() -> list[Tool]:
         ),
         Tool(
             name="list_directory",
-            description="List the files and folders in a folder the user has allowed.",
-            parameters=_PATH_PARAMETERS,
+            description="List the files and folders in a folder the user has allowed (without a path: the allowed folder itself).",
+            parameters={"type": "object", "properties": _PATH_PARAMETERS["properties"]},
             risk="read",
             run=list_directory,
             needs_roots=True,

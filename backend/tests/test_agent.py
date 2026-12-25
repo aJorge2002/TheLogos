@@ -190,7 +190,9 @@ def test_after_handing_work_off_the_model_answers_without_tools(client, provider
     _, events = send(client, "Build Northside HVAC a website")
     assert events[2]["status"] == "ok"
     assert events[-1]["type"] == "done" and events[-1]["message"]["status"] == "complete"
-    assert chat_call_after(provider, "c1")["tools"] is None
+    last = next(c for c in provider.calls if any(m.tool_call_id == "c1" for m in c["messages"]))
+    assert last["tools"] is None and last["options"].think is False
+    assert "has started" in last["messages"][-1].content  # seen live: it wrote the website into the chat instead
 
 
 def test_a_failed_hand_off_keeps_the_tools(client, provider):

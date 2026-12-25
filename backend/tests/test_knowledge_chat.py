@@ -53,6 +53,18 @@ def test_related_passages_are_added_and_cited(client, provider, knowing):
     assert stored["citations"] == final["citations"]
 
 
+def test_passages_never_crowd_out_the_request(client, provider, knowing, monkeypatch):
+    async def much(query):
+        return [{**(await knowing.state.knowledge.search("bakery"))[0], "text": "long " * 1500}]
+
+    monkeypatch.setattr(knowing.state.knowledge, "relevant", much)
+    client.patch("/api/settings", json={"num_ctx": 4096})
+    cid = client.post("/api/conversations").json()["id"]
+    events = read_events(client.post(f"/api/conversations/{cid}/messages", json={"content": "What was the budget?"}))
+    assert request(provider) == "What was the budget?"
+    assert not events[-1]["message"].get("citations")
+
+
 def test_unrelated_messages_get_no_passages(client, provider, knowing):
     cid = client.post("/api/conversations").json()["id"]
     events = read_events(client.post(f"/api/conversations/{cid}/messages", json={"content": "hello there"}))

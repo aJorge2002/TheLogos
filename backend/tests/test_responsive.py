@@ -46,7 +46,7 @@ def test_messages_that_need_thought_keep_the_models_reasoning(client, provider, 
     assert provider.calls[-1]["options"].think is None
 
 
-@pytest.mark.parametrize("text", ["What should I change first?", "Which tea is best in the evening?", "Tell me about Kyoto"])
+@pytest.mark.parametrize("text", ["What should I change first?", "Which tea is best in the evening?", "Tell me about Kyoto", "Build a website for Juniper & Rye. Phone 0117 496 0000", "Read every note in my vault"])
 def test_advice_and_facts_are_answered_straight_away(text):
     assert simple(text)
 
@@ -64,6 +64,22 @@ def test_reasoning_can_be_set_to_always_or_never(client, provider):
 def test_small_talk_is_only_small_talk():
     assert all(small_talk(t) for t in ("hi", "Thanks a lot!", "Good morning", "ok, thank you"))
     assert not any(small_talk(t) for t in ("hi, what are our prices?", "Thanks Mara", "flour"))
+
+
+@pytest.mark.parametrize("text, wanted", [
+    ("Which file in my folder mentions the oven?", False), ("Read budget.txt", False), ("What does my lease document say?", True),
+])
+def test_passages_from_notes_do_not_stand_in_for_a_folder(client, app, provider, text, wanted):
+    # Seen live: asked to look in a folder, the model quoted a similar note and never opened the folder.
+    searched = []
+
+    async def relevant(query):
+        searched.append(query)
+        return []
+
+    app.state.knowledge.relevant = relevant
+    ask(client, text)
+    assert bool(searched) is wanted
 
 
 def test_the_reply_starts_before_the_search(client, app, provider):

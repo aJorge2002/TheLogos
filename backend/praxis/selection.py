@@ -86,7 +86,7 @@ _SMALL_TALK = re.compile(
 _NEEDS_THOUGHT = re.compile(
     r"(?<!\w)(?:prove|proof|calculate|compute|solve|compare|versus|vs|trade-?offs?|pros and cons|analy[sz]e|design|debug|refactor|"
     r"code|function|bug|algorithm|optimi[sz]e|strategy|strategic|plan|puzzle|riddle|logic|reason(?:ing)?|step by step|carefully|"
-    r"how (?:many|much)|evaluate|critique|estimate|probability|derive)(?!\w)|\d",
+    r"how (?:many|much)|evaluate|critique|estimate|probability|derive)(?!\w)|\d\s*[-+*/×÷^%=]\s*\d",
     re.I,
 )
 SIMPLE_CHARS = 240
@@ -96,9 +96,18 @@ def small_talk(text: str) -> bool:
     return bool(_SMALL_TALK.fullmatch(text.strip()))
 
 
+_PLACE = re.compile(r"(?<!\w)(?:folders?|director(?:y|ies)|desktop|downloads?)(?!\w)", re.I)
+
+
+def names_a_place(text: str) -> bool:
+    """The message points at a folder or a file by name: the answer is there, not in similar notes."""
+    return bool(_PLACE.search(text) or _PATH.search(text))
+
+
 def simple(text: str) -> bool:
-    """A short message that asks for no work and no thought: the model answers it straight away.
-    When in doubt it is not simple, and the model reasons first as it always does."""
+    """A short message that asks for no working out: the model answers, or picks its tools, straight away.
+    Measured on the owner's laptop: reasoning took 69 to 175 s to choose the tool for a website request
+    that was chosen in 4 s without it. Longer messages, and those that name a problem to work out, keep it."""
     return len(text) <= SIMPLE_CHARS and "\n" not in text.strip() and not _NEEDS_THOUGHT.search(text)
 
 
@@ -114,6 +123,18 @@ def described(tools: list[Tool], areas: set[str]) -> list[Tool]:
     wanted = {name for area in areas for name in AREAS[area][1]}
     missing = missing_areas(tools, areas)
     return [t for t in tools if t.name in wanted or t.name not in _KNOWN and (t.name != MORE_TOOLS or missing)]
+
+
+HAND_OVER = (
+    "Websites and outreach emails for businesses are made by the user's own departments, not by you. When the user wants "
+    "one made or changed, call assign_work straight away, without looking anything up first, with everything they told you about each business in 'businesses', then say it has started. Do not design "
+    "it, write its code or make its pictures here, unless the user asks for exactly that."
+)
+
+
+def guidance(described_tools: Iterable[str]) -> str:
+    """What the model must know about the tools it has, beyond their descriptions."""
+    return HAND_OVER if "assign_work" in described_tools else ""
 
 
 def missing_areas(tools: list[Tool], areas: set[str]) -> dict[str, str]:

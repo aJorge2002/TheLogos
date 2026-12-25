@@ -45,7 +45,7 @@ from backend.nous import (
     prompt_budget,
 )
 from backend.nous.compaction import CompactionFailed, summarise
-from backend.nous.context import CHARS_PER_TOKEN, LOW_BUDGET, plan_fold
+from backend.nous.context import CHARS_PER_TOKEN, LOW_BUDGET, estimate_text, plan_fold
 from backend.nous.metrics import ReplyClock
 from backend.nous.priority import ChatFirst
 from backend.praxis.approvals import ApprovalBroker
@@ -54,13 +54,18 @@ from backend.praxis.ledger import Ledger, Repeat, call_key
 from backend.praxis.limits import STOP_REASONS, AgentLimits
 from backend.praxis.policy import Decision, Permissions, decide, offered_tools
 from backend.praxis.safeguards import assess
-from backend.praxis.selection import AREAS, MORE_TOOLS, area_of, described, missing_areas
+from backend.praxis.selection import AREAS, MORE_TOOLS, area_of, described, guidance, missing_areas
 from backend.praxis.tools import Tool, ToolContext, ToolError, ToolResult, validate_arguments
 
 log = logging.getLogger("logos.agent")
 
 MAX_RESULT_CHARS = 24_000
 MIN_RESULT_CHARS = 4_000
+HANDED_OVER = (
+    "(Note from The Logos, not from the user: the work above has started and runs in the background. Tell the user in one to "
+    "three sentences what was started and where to follow it. Do not do the work yourself or write any of it here.)"
+)
+ASIDE_SHARE = 0.4  # passages added to a request may take this share of the prompt
 STEP_SHARE = 0.4  # one step's results may take this share of the prompt: reading them takes the model time
 # Providers that are asked a second time could only fail the same way after these.
 _NO_RETRY = (ModelNotFound, ToolsNotSupported, ContextTooSmall, ProviderTimeout)
@@ -312,6 +317,7 @@ async def run_turn(
     think = options.think
     use_tools = True
     stopped: str | None = None  # which limit ended the looking (STOP_REASONS)
+    handed_over = False  # work now runs in the background: only say so
     first_prompt = True
     holding = False  # this chat has the graphics chip; background replies wait
 
@@ -431,11 +437,12 @@ async def run_turn(
             calls: list[ToolCall] = []
             stats: dict[str, Any] = {}
             specs = runtime.specs() if runtime and use_tools else None
+            prompt = "\n\n".join(p for p in (system_prompt.strip(), guidance(s.name for s in specs or [])) if p)
             library = runtime.library if runtime else None
             history = with_attachments(store.get_messages(conversation_id), library, vision)
             budget: int | None = None
             if ctx is None:
-                context = build_context(history, system_prompt=system_prompt, max_messages=max_messages, aside=aside)
+                context = build_context(history, system_prompt=prompt, max_messages=max_messages, aside=aside)
             else:
                 budget = prompt_budget(ctx, specs)
                 if budget < LOW_BUDGET and not warned_low:
@@ -443,8 +450,11 @@ async def run_turn(
                     yield _line({"type": "notice", "text": f"Context size {ctx} is too small for the tools and memories; raise it in Settings."})
                 if first_prompt and budget >= LOW_BUDGET:  # below it, the notice explains instead
                     _check_request_fits(history, budget, ctx)
+                if first_prompt and aside and estimate_text(aside) > max(budget, 0) * ASIDE_SHARE:
+                    aside = ""  # a small context has no room for passages nobody asked for
+                    runtime.citations.clear()  # type: ignore[union-attr]
                 summary = store.latest_summary(conversation_id)
-                plan = plan_fold(history, system_prompt=system_prompt, max_messages=max_messages, summary=summary, budget=budget)
+                plan = plan_fold(history, system_prompt=prompt, max_messages=max_messages, summary=summary, budget=budget)
                 if plan is not None and not compaction_failed:
                     yield _line({"type": "notice", "text": "Condensing earlier messages…"})
                     try:
@@ -471,7 +481,7 @@ async def run_turn(
                         )
                         yield _line({"type": "compacted", "summary": summary})
                 context = build_context(
-                    history, system_prompt=system_prompt, max_messages=max_messages, summary=summary, budget=budget, aside=aside
+                    history, system_prompt=prompt, max_messages=max_messages, summary=summary, budget=budget, aside=aside
                 )
             first_prompt = False
             whole = {m["tool_call_id"]: len(m["content"]) for m in history if m["role"] == "tool"}
@@ -479,6 +489,8 @@ async def run_turn(
             shortened = {call_id for call_id, size in whole.items() if shown.get(call_id) != size}
             if stopped:
                 context = [*context, ChatMessage("user", ANSWER_NOW.format(why=_why(stopped, steps)))]
+            elif handed_over:
+                context = [*context, ChatMessage("user", HANDED_OVER)]
 
             upstream = provider.stream_chat(model, context, replace(options, think=think), tools=specs)
             clock = ReplyClock(ctx)
@@ -663,7 +675,7 @@ async def run_turn(
                     # Seen live: after handing work to the departments the model polled processes and listed
                     # folders, and never answered. The work runs in the background; there is nothing to
                     # check yet, so the next step is the answer.
-                    use_tools = False
+                    use_tools, think, handed_over = False, False, True
             ledger.end_step()
 
             if use_tools:
